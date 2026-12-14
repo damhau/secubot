@@ -1,60 +1,56 @@
-# Managed by secubot (false positives agreed by triage + adversarial review).
+# Managed by secubot: false positives agreed by triage, and (source: upstream)
+# dependencies waiting for a fixed release, which lapse once a fix is reported.
 # Entries expire and are then re-triaged. Delete an entry to force re-triage now.
 suppressions:
 - id: 1261f271b501
-  reason: 'secubot triage: false positive (high confidence). The flagged code is reached
-    in production. `run_step` (src/secubot/fix.py:96-127) is called from `fix_cluster`
-    for `cfg.commands.setup` (fix.py:326-327) and from the verifier for `cfg.commands.build`
-    and `cfg.commands.test` (fix.py:176-179). This is not an exploitable command injection,
-    though. The `command` string is not built from attacker-controlled data such as
-    finding text, agent output or fi'
-  expires: '2026-12-09'
-  created: '2026-11-09'
+  reason: 'secubot triage: false positive (high confidence). `run_step` (src/secubot/fix.py:96-127)
+    calls `subprocess.run(command, shell=True, ...)`. This code runs in production.
+    `fix_cluster` calls it for `cfg.commands.setup` (fix.py:326-327), and `make_verifier`
+    calls it for `cfg.commands.build` and `cfg.commands.test` (fix.py:176-179).
+
+
+    All three command strings come from `SecfixConfig.commands` (config.py:90-95).
+    `load_config` loads that config with `y'
+  expires: '2027-01-13'
+  created: '2026-12-14'
   source: triage
 - id: 1b098ea520a5
-  reason: 'secubot triage: false positive (high confidence). The finding is a Python
-    compatibility lint (semgrep python37-compatibility-importlib2), not a security
-    weakness. It has no CWE, and no attacker-controlled input is involved. It only
-    warns that `importlib.resources` does not exist before Python 3.7. The project
-    declares `requires-python = ">=3.12"` (pyproject.toml:6). On 3.12, `importlib.resources.files`
-    is part of the standard library and fully su'
-  expires: '2026-12-09'
-  created: '2026-11-09'
+  reason: 'secubot triage: false positive (high confidence). This is a Python-version
+    compatibility lint, not a security weakness, and it has no CWE. The rule only
+    warns that `importlib.resources` is missing before Python 3.7. The project declares
+    `requires-python = ">=3.12"` (pyproject.toml:6), so the module is always available.
+    The import at src/secubot/prompts/__init__.py:7 is used by `load()` (line 15)
+    to read bundled `.md` prompt templates from the pac'
+  expires: '2027-01-13'
+  created: '2026-12-14'
   source: triage
 - id: 3a57f3a57518
   reason: 'secubot triage: false positive (high confidence). The bidi characters at
-    src/secubot/render.py:21 are not a Trojan Source attack. They are the literal
-    endpoints of two ranges inside a regex character class: U+202A–U+202E (LRE/RLE/PDF/LRO/RLO)
-    and U+2066–U+2069 (LRI/RLI/FSI/PDI). The pattern is `_CONTROL`, a defensive sanitiser
-    that strips control and bidi-override characters from untrusted text.
-
-
-    I checked the exact contents of the line with an a'
-  expires: '2026-12-09'
-  created: '2026-11-09'
+    src/secubot/render.py:21 are literal U+202A–U+202E and U+2066–U+2069 written as
+    ranges inside a regex character class in a raw string: `_CONTROL = re.compile(r"[\x00-\x08...\x7f‪-‮⁦-⁩]")`.
+    This is defensive code. `_CONTROL` strips control and bidi-override characters
+    from untrusted text in `sanitize()` (line 30) and `fence()` (line 55) before it
+    goes into PR, issue or summar'
+  expires: '2027-01-13'
+  created: '2026-12-14'
   source: triage
 - id: 47bbab11884c
-  reason: 'secubot triage: false positive (high confidence). Bandit B602 flags `subprocess.run(command,
-    shell=True, ...)` in `run_step` (src/secubot/fix.py:99-108). The snippet the scanner
-    shows (`name=name,`) doesn''t match that line, but the flagged call is clearly
-    this one.
-
-
-    **Reachability:** Yes. `run_step` runs in the fix pipeline: the setup command
-    at fix.py:326-327 and the build/test commands through `make_verifier` at fix.py:176-179.
-
-
-    **Exploitabilit'
-  expires: '2026-12-09'
-  created: '2026-11-09'
+  reason: 'secubot triage: false positive (high confidence). The flagged line is `subprocess.run(command,
+    shell=True, ...)` in `run_step` (src/secubot/fix.py:99-108). Production code does
+    reach it: `fix_cluster` calls it for `cfg.commands.setup` (fix.py:326-327), and
+    the verifier calls it for `cfg.commands.build` and `cfg.commands.test` (fix.py:176-179).
+    The only input is a command string from the `Commands` model in the repository''s
+    own `.secfix.yml` (conf'
+  expires: '2027-01-13'
+  created: '2026-12-14'
   source: triage
 - id: f751def3b78a
   reason: 'secubot triage: false positive (high confidence). The U+202E (RIGHT-TO-LEFT
-    OVERRIDE) character on tests/test_render.py:12 sits inside a string literal. That
-    string is deliberately hostile input passed to `render.sanitize()` in the unit
-    test `test_sanitize_neutralises_markdown_tricks` (lines 9-19). The test then asserts
-    the sanitiser strips the character (line 19, which also contains a literal U+202E
-    inside a string). This is not a Trojan Source '
-  expires: '2026-12-09'
-  created: '2026-11-09'
+    OVERRIDE) character is only in a pytest test file, tests/test_render.py, so no
+    production entry point reaches it. It is deliberate test data. `test_sanitize_neutralises_markdown_tricks`
+    (lines 9-19) passes a hostile string to `render.sanitize()`. The string contains
+    an @mention, issue references, HTML, an image, a javascript: link and a bidi override
+    character (line 12). '
+  expires: '2027-01-13'
+  created: '2026-12-14'
   source: triage
