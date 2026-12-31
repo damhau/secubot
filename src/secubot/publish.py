@@ -166,6 +166,8 @@ class Publisher:
     server: str = ""
     repo: str = ""
     run_id: str = ""
+    run_url: str = ""
+    """Where to read about this run, when that isn't a workflow run of `repo`."""
     instance: str = ""
     git_name: str = "github-actions[bot]"
     git_email: str = "41898282+github-actions[bot]@users.noreply.github.com"
@@ -282,6 +284,7 @@ class Publisher:
                     self.repo,
                     self.run_id,
                     instance=self.instance,
+                    run_url=self.run_url,
                 )
             )
             body_file = fh.name
@@ -328,6 +331,7 @@ class Publisher:
                     self.run_id,
                     dismissed_ttl_days=self.cfg.policy.dismissed_ttl_days,
                     instance=self.instance,
+                    run_url=self.run_url,
                 )
             )
             body_file = fh.name
@@ -389,6 +393,7 @@ class Publisher:
             self.server,
             self.repo,
             self.run_id,
+            self.run_url,
         )
         if item.item == "pull_request":
             self.runner.gh("pr", "close", str(item.number), "--comment", comment, mutating=True)

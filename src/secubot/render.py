@@ -73,14 +73,16 @@ def pr_title(cluster: Cluster) -> str:
     return title_for(cluster, "security: ")
 
 
-def _links(cluster: Cluster, server: str, repo: str, run_id: str) -> list[str]:
+def _links(cluster: Cluster, server: str, repo: str, run_id: str, run_url: str) -> list[str]:
     links = []
-    if server and repo and run_id:
+    if run_url:
+        links.append(f"- Scan run: {run_url}")
+    elif server and repo and run_id:
         links.append(
             f"- Scan run and SARIF files: {server}/{repo}/actions/runs/{run_id} "
             f"(artifact `secubot-sarif`)"
         )
-    if server and repo:
+    if server and repo and not run_url:
         links.append(f"- Code scanning alerts: {server}/{repo}/security/code-scanning")
     seen = set()
     for f in cluster.findings:
@@ -92,7 +94,9 @@ def _links(cluster: Cluster, server: str, repo: str, run_id: str) -> list[str]:
     return links
 
 
-def finding_section(cluster: Cluster, server: str = "", repo: str = "", run_id: str = "") -> str:
+def finding_section(
+    cluster: Cluster, server: str = "", repo: str = "", run_id: str = "", run_url: str = ""
+) -> str:
     loc = f"{cluster.path}:{cluster.start_line}" if cluster.start_line else cluster.path
     rows = [
         ("Kind", cluster.kind.value),
@@ -121,7 +125,7 @@ def finding_section(cluster: Cluster, server: str = "", repo: str = "", run_id: 
     ]
     if len(cluster.findings) > 1:
         out += ["", "<details><summary>All locations</summary>", "", *locations, "", "</details>"]
-    links = _links(cluster, server, repo, run_id)
+    links = _links(cluster, server, repo, run_id, run_url)
     if links:
         out += ["", *links]
     return "\n".join(out)
@@ -262,13 +266,14 @@ def pr_body(
     repo: str = "",
     run_id: str = "",
     instance: str = "",
+    run_url: str = "",
 ) -> str:
     cost = fix.cost_usd + (triage.cost_usd if triage else 0.0)
     denied = fix.denied_tool_calls + (triage.denied_tool_calls if triage else 0)
     parts = [
         "> [!IMPORTANT]\n> Automated security fix proposed by secubot. Draft: needs human "
         "review. Do not merge without reading the diff.",
-        finding_section(cluster, server, repo, run_id),
+        finding_section(cluster, server, repo, run_id, run_url),
         triage_section(triage),
         changes_section(fix),
         verification_section(fix),
@@ -288,12 +293,13 @@ def issue_body(
     run_id: str = "",
     dismissed_ttl_days: int = 180,
     instance: str = "",
+    run_url: str = "",
 ) -> str:
     cost = (fix.cost_usd if fix else 0.0) + (triage.cost_usd if triage else 0.0)
     denied = (fix.denied_tool_calls if fix else 0) + (triage.denied_tool_calls if triage else 0)
     parts = [
         f"secubot needs a human for this finding: **{inline(reason, 500)}**",
-        finding_section(cluster, server, repo, run_id),
+        finding_section(cluster, server, repo, run_id, run_url),
         triage_section(triage),
     ]
     if fix is not None:
@@ -426,12 +432,20 @@ def _examples(clusters: list[Cluster], limit: int = 3) -> str:
 
 
 def resolved_comment(
-    item: str, base_sha: str, base_branch: str, server: str = "", repo: str = "", run_id: str = ""
+    item: str,
+    base_sha: str,
+    base_branch: str,
+    server: str = "",
+    repo: str = "",
+    run_id: str = "",
+    run_url: str = "",
 ) -> str:
     where = (
         f"`{inline(base_branch, 80)}` at `{base_sha[:12]}`" if base_sha else "the default branch"
     )
-    run = f" ([run]({server}/{repo}/actions/runs/{run_id}))" if server and repo and run_id else ""
+    if not run_url and server and repo and run_id:
+        run_url = f"{server}/{repo}/actions/runs/{run_id}"
+    run = f" ([run]({run_url}))" if run_url else ""
     what = (
         "this pull request and deleting its branch (restore it from this page if you still need it)"
         if item == "pull_request"
