@@ -1,0 +1,47 @@
+name: console
+
+on:
+  push:
+    branches: [main]
+    paths: [console/**, src/**, pyproject.toml, .github/workflows/console.yml]
+  pull_request: # never pull_request_target: untrusted PR code must not see secrets
+    paths: [console/**, src/**, pyproject.toml, .github/workflows/console.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: console
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.2"
+          enable-cache: false
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - name: Tests, including that migrations match the models
+        run: uv run pytest
+        env:
+          CONSOLE_TEST_DATABASE_URL: postgresql://postgres@localhost:5432/postgres

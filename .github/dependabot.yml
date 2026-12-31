@@ -10,7 +10,7 @@ updates:
       actions:
         patterns: ["*"]
   - package-ecosystem: uv
-    directory: /
+    directories: [/, /console]
     schedule:
       interval: weekly
     cooldown:

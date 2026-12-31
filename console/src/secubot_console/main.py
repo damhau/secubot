@@ -1,0 +1,79 @@
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.routing import APIRoute
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from secubot_console.access.entra import Entra
+from secubot_console.access.router import pages as entra_pages
+from secubot_console.api.v1 import router as api_router
+from secubot_console.core.config import Settings, get_settings
+from secubot_console.core.db import create_engine, create_sessions
+from secubot_console.core.exceptions import NotFoundError, register_exception_handlers
+from secubot_console.core.logging import RequestLoggingMiddleware, configure_logging
+from secubot_console.core.security import Auth, SecurityMiddleware
+
+logger = logging.getLogger(__name__)
+
+
+def _operation_id(route: APIRoute) -> str:
+    return route.name
+
+
+def _mount_frontend(app: FastAPI, settings: Settings) -> None:
+    dist = settings.STATIC_DIR
+    index = dist / "index.html"
+    if not index.is_file():
+        logger.info("frontend.missing", extra={"dir": str(dist)})
+        return
+    app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str) -> FileResponse:
+        if path.startswith("api/"):
+            raise NotFoundError(f"/{path} not found")
+        candidate = (dist / path).resolve()
+        if path and candidate.is_file() and candidate.is_relative_to(dist.resolve()):
+            return FileResponse(candidate)
+        return FileResponse(index, headers={"cache-control": "no-cache"})
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings.LOG_LEVEL, settings.ENV)
+    engine = create_engine(settings.database_url)
+    auth = Auth(settings)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        logger.info("app.started", extra={"env": settings.ENV})
+        try:
+            yield
+        finally:
+            await engine.dispose()
+            logger.info("app.stopped")
+
+    app = FastAPI(
+        title="Secubot console",
+        version="0.1.0",
+        lifespan=lifespan,
+        generate_unique_id_function=_operation_id,
+        docs_url="/api/docs" if settings.ENV == "dev" else None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json" if settings.ENV == "dev" else None,
+    )
+    app.state.sessions = create_sessions(engine)
+    app.state.auth = auth
+    app.state.entra = Entra(settings)
+    register_exception_handlers(app)
+    app.add_middleware(SecurityMiddleware, auth=auth)
+    app.add_middleware(RequestLoggingMiddleware)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.ALLOWED_HOSTS)
+    app.include_router(entra_pages)
+    app.include_router(api_router)
+    _mount_frontend(app, settings)
+    return app

@@ -1,0 +1,90 @@
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
+
+import httpx
+import psycopg
+import pytest
+from alembic import command
+from fastapi import FastAPI
+from starlette.responses import Response
+
+from postgres import postgres
+from secubot_console.cli import alembic_config
+from secubot_console.core.config import Settings
+from secubot_console.core.db import Sessions
+from secubot_console.core.security import CSRF_HEADER, Auth, User
+from secubot_console.main import create_app
+from secubot_console.models import Base
+
+TENANT = "11111111-1111-1111-1111-111111111111"
+CLIENT = "22222222-2222-2222-2222-222222222222"
+
+
+@pytest.fixture(scope="session")
+def database_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    with postgres(Path(tmp_path_factory.mktemp("postgres"))) as url:
+        command.upgrade(alembic_config(Settings(_env_file=None, DATABASE_URL=url)), "head")
+        yield url
+
+
+@pytest.fixture
+def settings(database_url: str, tmp_path: Path) -> Settings:
+    with psycopg.connect(database_url) as conn:
+        tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
+        conn.execute(f"truncate {tables} restart identity cascade".encode())
+    return Settings(
+        _env_file=None,
+        DATABASE_URL=database_url,
+        STATIC_DIR=tmp_path / "no-frontend",
+        ALLOWED_HOSTS=["localhost"],
+        SESSION_KEY="k" * 32,
+        ENTRA_TENANT_ID=TENANT,
+        ENTRA_CLIENT_ID=CLIENT,
+        ENTRA_CLIENT_SECRET="not-a-secret",
+    )
+
+
+@pytest.fixture
+async def app(settings: Settings) -> AsyncIterator[FastAPI]:
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        yield app
+
+
+@pytest.fixture
+def sessions(app: FastAPI) -> Sessions:
+    found: Sessions = app.state.sessions
+    return found
+
+
+def client_for(app: FastAPI, user: User | None = None) -> httpx.AsyncClient:
+    client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://localhost:8000"
+    )
+    if user:
+        auth: Auth = app.state.auth
+        signed = Response()
+        auth.sign_in(signed, user)
+        value = signed.headers["set-cookie"].split("=", 1)[1].split(";")[0]
+        # The domain http.cookiejar gives "localhost", so that a sign-out removes this cookie.
+        client.cookies.set(auth.cookie, value, domain="localhost.local")
+        client.headers[CSRF_HEADER] = "1"
+    return client
+
+
+@pytest.fixture
+async def anonymous(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    async with client_for(app) as client:
+        yield client
+
+
+@pytest.fixture
+async def viewer(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    async with client_for(app, User(name="viewer@example.com", role="viewer")) as client:
+        yield client
+
+
+@pytest.fixture
+async def admin(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    async with client_for(app, User(name="admin@example.com", role="admin")) as client:
+        yield client
