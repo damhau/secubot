@@ -1,0 +1,653 @@
+# Scans one repository from another one, the runner repository, for a secubot console.
+#
+# The console starts the run and says which repository it is for. Repository code only runs in
+# jobs without any token for it; the two jobs that get one, from the console, run none:
+#
+#   source           id-token:write, actions:read  read access; code and state -> artifact
+#   claude-security  none                          Claude Security plugin scan (opt-in)
+#   scan             none                          scanners only, no model
+#   triage           none                          Claude, read-only tools, no shell
+#   fix              none                          Claude + build/test, emits a patch file
+#   publish          id-token:write                write access unless it is a dry run; no
+#                                                  model, no repo code; validates patches
+#   report           none                          job summary + run report artifact
+#
+# The runner repository must be private: its logs and artifacts hold the scanned code.
+# The jobs mirror secfix.yml, which runs inside the scanned repository itself.
+name: central
+
+on:
+  workflow_call:
+    inputs:
+      run:
+        description: The console's number for this run
+        type: string
+        required: true
+      console:
+        description: Host name of the console
+        type: string
+        required: true
+      secubot-repository:
+        description: Central repository holding this workflow (owner/name)
+        type: string
+        default: damhau/secubot
+      secubot-ref:
+        description: Ref of the central repository to run. Stamped by scripts/release.sh.
+        type: string
+        default: "v1.2.2"
+      egress-policy:
+        description: harden-runner egress policy, `audit` or `block`
+        type: string
+        default: block
+      extra-allowed-endpoints:
+        description: >
+          More host:port entries, space-separated, for the scan and fix jobs (the jobs that
+          build and test repository code)
+        type: string
+        default: ""
+      runs-on:
+        type: string
+        default: ubuntu-24.04
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: true
+      SECUBOT_READ_TOKEN:
+        description: Read-only token for the central repository, if it is private
+        required: false
+
+permissions: {}
+
+jobs:
+  source:
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 15
+    permissions:
+      id-token: write # shows the console which run this is
+      actions: read # the last Claude Security result
+    outputs:
+      repository: ${{ steps.access.outputs.repository }}
+      key: ${{ steps.access.outputs.key }}
+      branch: ${{ steps.access.outputs.branch }}
+      run_url: ${{ steps.access.outputs.run_url }}
+      has_config: ${{ steps.access.outputs.config != '' }}
+      sha: ${{ steps.meta.outputs.sha }}
+      claude_security: ${{ steps.plan.outputs.mode }}
+      claude_security_minutes: ${{ steps.plan.outputs.timeout_minutes }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: ${{ inputs.egress-policy }}
+          allowed-endpoints: >
+            github.com:443 api.github.com:443 codeload.github.com:443
+            objects.githubusercontent.com:443 release-assets.githubusercontent.com:443
+            raw.githubusercontent.com:443 *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            pypi.org:443 files.pythonhosted.org:443 releases.astral.sh:443
+            ${{ inputs.console }}:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.secubot-repository }}
+          ref: ${{ inputs.secubot-ref }}
+          token: ${{ secrets.SECUBOT_READ_TOKEN || github.token }}
+          path: secubot
+          persist-credentials: false
+      - uses: ./secubot/.github/actions/setup-secubot
+
+      - id: access
+        name: Get read access to the repository
+        env:
+          CONSOLE: ${{ inputs.console }}
+          RUN: ${{ inputs.run }}
+        run: |
+          secubot central-access --console "$CONSOLE" --run "$RUN" --purpose source --out access
+
+      - name: Checkout target
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.access.outputs.repository }}
+          ref: ${{ steps.access.outputs.branch }}
+          token: ${{ steps.access.outputs.token }}
+          path: target
+          persist-credentials: false
+      - id: meta
+        name: Record the scanned commit
+        run: echo "sha=$(git -C target rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch state (branches, PRs, issues, suppressions)
+        env:
+          GH_TOKEN: ${{ steps.access.outputs.token }}
+          REPO: ${{ steps.access.outputs.repository }}
+        run: secubot/scripts/fetch-state.sh "$REPO" state
+
+      - name: Give the access back
+        if: always() && steps.access.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.access.outputs.token }}
+        run: gh api -X DELETE /installation/token || true
+
+      # The results of all repositories are in this one, so the name says whose it is.
+      - id: plan
+        name: Fetch the last Claude Security result, decide whether a scan is due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ steps.access.outputs.config || '.secfix.yml' }}
+          KEY: ${{ steps.access.outputs.key }}
+        run: |
+          mkdir -p claude-security
+          secubot claude-security-plan --repo target --config "$CONFIG" --dir claude-security \
+            --instance "-$KEY" --github-output
+
+      - name: Pack the source
+        run: |
+          mkdir -p access
+          tar -cf source.tar target state access claude-security
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source
+          path: source.tar
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.mode == 'reuse'
+        with:
+          name: secubot-${{ steps.access.outputs.key }}-claude-security
+          path: claude-security/
+          # Each run uploads it again, so this only matters when runs stop for a while.
+          retention-days: 90
+
+  claude-security:
+    needs: source
+    if: needs.source.outputs.claude_security == 'scan'
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 350
+    # The scan job runs either way and records a failure as a failed scanner.
+    continue-on-error: true
+    permissions: {}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: ${{ inputs.egress-policy }}
+          allowed-endpoints: >
+            api.anthropic.com:443
+            github.com:443 api.github.com:443 codeload.github.com:443
+            objects.githubusercontent.com:443 release-assets.githubusercontent.com:443
+            *.actions.githubusercontent.com:443 *.blob.core.windows.net:443
+            pypi.org:443 files.pythonhosted.org:443 releases.astral.sh:443
+            azure.archive.ubuntu.com:80 archive.ubuntu.com:80 security.ubuntu.com:80
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.secubot-repository }}
+          ref: ${{ inputs.secubot-ref }}
+          token: ${{ secrets.SECUBOT_READ_TOKEN || github.token }}
+          path: secubot
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: source
+      - name: Unpack the source
+        run: tar -xf source.tar
+      - uses: ./secubot/.github/actions/setup-secubot
+        with:
+          agent: "true"
+      # Pinned to a reviewed commit of the plugin; bump the SHA and the version together.
+      - name: Fetch the claude-security plugin (0.12.0)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anthropics/claude-plugins-official
+          ref: ca08d5e47d6402db586d37780c559a0c4c7ded9a
+          path: claude-plugins
+          sparse-checkout: plugins/claude-security
+          persist-credentials: false
+
+      - name: Scan with Claude Security
+        # A failure is recorded in the result, which keeps the previous scan's findings.
+        continue-on-error: true
+        timeout-minutes: ${{ fromJSON(needs.source.outputs.claude_security_minutes || '190') }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CONFIG: ${{ needs.source.outputs.has_config == 'true' && format('{0}/access/secfix.yml', github.workspace) || '.secfix.yml' }}
+        run: |
+          secubot claude-security-scan --repo target --config "$CONFIG" --dir claude-security \
+            --plugin-dir claude-plugins/plugins/claude-security
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && hashFiles('claude-security/meta.json') != ''
+        with:
+          name: secubot-${{ needs.source.outputs.key }}-claude-security
+          path: claude-security/
+          # Each run uploads it again, so this only matters when runs stop for a while.
+          retention-days: 90
+
+  scan:
+    needs: [source, claude-security]
+    if: ${{ !cancelled() && needs.source.result == 'success' }}
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 60
+    permissions: {}
+    outputs:
+      has_work: ${{ steps.select.outputs.has_work }}
+      has_resolved: ${{ steps.select.outputs.has_resolved }}
+      tools: ${{ steps.detect.outputs.tools }}
+      go: ${{ steps.detect.outputs.go }}
+      node: ${{ steps.detect.outputs.node }}
+      node_version_file: ${{ steps.detect.outputs.node_version_file }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: ${{ inputs.egress-policy }}
+          allowed-endpoints: >
+            github.com:443 api.github.com:443 codeload.github.com:443 uploads.github.com:443
+            objects.githubusercontent.com:443 release-assets.githubusercontent.com:443
+            raw.githubusercontent.com:443 *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            pypi.org:443 files.pythonhosted.org:443 releases.astral.sh:443
+            proxy.golang.org:443 sum.golang.org:443 vuln.go.dev:443 storage.googleapis.com:443
+            go.dev:443 dl.google.com:443
+            mirror.gcr.io:443 ghcr.io:443 pkg-containers.githubusercontent.com:443
+            semgrep.dev:443
+            ${{ inputs.extra-allowed-endpoints }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: source
+      - name: Unpack the source
+        run: tar -xf source.tar
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.secubot-repository }}
+          ref: ${{ inputs.secubot-ref }}
+          token: ${{ secrets.SECUBOT_READ_TOKEN || github.token }}
+          path: secubot
+          persist-credentials: false
+
+      - uses: ./secubot/.github/actions/setup-secubot
+
+      - id: detect
+        name: Detect languages and scanners
+        env:
+          CONFIG: ${{ needs.source.outputs.has_config == 'true' && format('{0}/access/secfix.yml', github.workspace) || '.secfix.yml' }}
+        run: secubot detect --repo target --config "$CONFIG" --github-output
+
+      - name: Set up Go
+        if: steps.detect.outputs.go == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: target/go.mod
+          cache: false
+
+      - name: Install pinned scanners
+        env:
+          TOOLS: ${{ steps.detect.outputs.tools }}
+          GOTOOLCHAIN: local
+        run: |
+          mapfile -t tools < <(jq -r '.[]' <<<"$TOOLS")
+          secubot/scripts/install-scanners.sh "${tools[@]}"
+
+      - name: Scan
+        env:
+          CONFIG: ${{ needs.source.outputs.has_config == 'true' && format('{0}/access/secfix.yml', github.workspace) || '.secfix.yml' }}
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+          SEMGREP_SEND_METRICS: "off"
+          GOTOOLCHAIN: local
+        run: secubot scan --repo target --config "$CONFIG" --out scan/sarif
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.source.outputs.claude_security == 'scan'
+        continue-on-error: true
+        with:
+          name: secubot-${{ needs.source.outputs.key }}-claude-security
+          path: claude-security
+      - name: Add the Claude Security result
+        env:
+          CONFIG: ${{ needs.source.outputs.has_config == 'true' && format('{0}/access/secfix.yml', github.workspace) || '.secfix.yml' }}
+        run: |
+          secubot claude-security-collect --repo target --config "$CONFIG" \
+            --dir claude-security --sarif-dir scan/sarif
+
+      - name: Normalise and deduplicate
+        env:
+          CONFIG: ${{ needs.source.outputs.has_config == 'true' && format('{0}/access/secfix.yml', github.workspace) || '.secfix.yml' }}
+          SHA: ${{ needs.source.outputs.sha }}
+        run: |
+          secubot normalise --repo target --config "$CONFIG" --sarif-dir scan/sarif \
+            --out scan/report.json --base-sha "$SHA"
+
+      - id: select
+        name: Select new findings
+        env:
+          CONFIG: ${{ needs.source.outputs.has_config == 'true' && format('{0}/access/secfix.yml', github.workspace) || '.secfix.yml' }}
+        run: |
+          secubot select --repo target --config "$CONFIG" --report scan/report.json \
+            --state-dir state --out scan/selection.json --github-output
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: secubot-sarif
+          path: scan/sarif/
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: secubot-scan
+          path: |
+            scan/report.json
+            scan/selection.json
+          retention-days: 30
+
+  triage:
+    needs: [source, scan]
+    if: ${{ !cancelled() && needs.scan.result == 'success' && needs.scan.outputs.has_work == 'true' }}
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 90
+    permissions: {}
+    outputs:
+      fix_matrix: ${{ steps.triage.outputs.fix_matrix }}
+      has_fixes: ${{ steps.triage.outputs.has_fixes }}
+      has_publish: ${{ steps.triage.outputs.has_publish }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: ${{ inputs.egress-policy }}
+          allowed-endpoints: >
+            api.anthropic.com:443
+            github.com:443 api.github.com:443 codeload.github.com:443
+            objects.githubusercontent.com:443 release-assets.githubusercontent.com:443
+            raw.githubusercontent.com:443 *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            pypi.org:443 files.pythonhosted.org:443 releases.astral.sh:443
+            azure.archive.ubuntu.com:80 archive.ubuntu.com:80 security.ubuntu.com:80
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: source
+      - name: Unpack the source
+        run: tar -xf source.tar
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.secubot-repository }}
+          ref: ${{ inputs.secubot-ref }}
+          token: ${{ secrets.SECUBOT_READ_TOKEN || github.token }}
+          path: secubot
+          persist-credentials: false
+      - uses: ./secubot/.github/actions/setup-secubot
+        with:
+          agent: "true"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: secubot-scan
+          path: scan
+
+      - id: triage
+        name: Triage (read-only analysis + adversarial review)
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CONFIG: ${{ needs.source.outputs.has_config == 'true' && format('{0}/access/secfix.yml', github.workspace) || '.secfix.yml' }}
+        run: |
+          secubot triage --repo target --config "$CONFIG" --scan-dir scan --out triage \
+            --github-output
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() # triage fails when every finding errored; the report still needs this
+        with:
+          name: secubot-triage
+          path: triage/
+          retention-days: 30
+
+  fix:
+    needs: [source, scan, triage]
+    if: ${{ !cancelled() && needs.triage.result == 'success' && needs.triage.outputs.has_fixes == 'true' }}
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 120
+    permissions: {}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        cluster: ${{ fromJSON(needs.triage.outputs.fix_matrix) }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: ${{ inputs.egress-policy }}
+          allowed-endpoints: >
+            api.anthropic.com:443
+            github.com:443 api.github.com:443 codeload.github.com:443
+            objects.githubusercontent.com:443 release-assets.githubusercontent.com:443
+            raw.githubusercontent.com:443 *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            pypi.org:443 files.pythonhosted.org:443 releases.astral.sh:443
+            proxy.golang.org:443 sum.golang.org:443 vuln.go.dev:443 storage.googleapis.com:443
+            go.dev:443 dl.google.com:443
+            mirror.gcr.io:443 ghcr.io:443 pkg-containers.githubusercontent.com:443
+            semgrep.dev:443
+            registry.npmjs.org:443 registry.yarnpkg.com:443 repo.yarnpkg.com:443 nodejs.org:443
+            azure.archive.ubuntu.com:80 archive.ubuntu.com:80 security.ubuntu.com:80
+            ${{ inputs.extra-allowed-endpoints }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: source
+      - name: Unpack the source
+        run: tar -xf source.tar
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.secubot-repository }}
+          ref: ${{ inputs.secubot-ref }}
+          token: ${{ secrets.SECUBOT_READ_TOKEN || github.token }}
+          path: secubot
+          persist-credentials: false
+      - uses: ./secubot/.github/actions/setup-secubot
+        with:
+          agent: "true"
+      - name: Set up Go
+        if: needs.scan.outputs.go == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: target/go.mod
+          cache: false
+      - name: Set up Node
+        if: needs.scan.outputs.node == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # .nvmrc / .node-version / a package.json that pins it, else the latest LTS.
+          node-version: ${{ needs.scan.outputs.node_version_file == '' && 'lts/*' || '' }}
+          node-version-file: ${{ needs.scan.outputs.node_version_file && format('target/{0}', needs.scan.outputs.node_version_file) || '' }}
+          # No cache: a cache written by one run must not feed the next one's install.
+          package-manager-cache: false
+      - name: Install pinned scanners
+        env:
+          TOOLS: ${{ needs.scan.outputs.tools }}
+          GOTOOLCHAIN: local
+        run: |
+          mapfile -t tools < <(jq -r '.[]' <<<"$TOOLS")
+          secubot/scripts/install-scanners.sh "${tools[@]}"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: secubot-scan
+          path: scan
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: secubot-triage
+          path: triage
+
+      - name: Fix, build, test, re-scan
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CONFIG: ${{ needs.source.outputs.has_config == 'true' && format('{0}/access/secfix.yml', github.workspace) || '.secfix.yml' }}
+          CLUSTER: ${{ matrix.cluster }}
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+          SEMGREP_SEND_METRICS: "off"
+          GOTOOLCHAIN: local
+          # pnpm/yarn through corepack, without the interactive download prompt.
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+          NPM_CONFIG_AUDIT: "false"
+          NPM_CONFIG_FUND: "false"
+          NPM_CONFIG_UPDATE_NOTIFIER: "false"
+        run: |
+          [[ "$CLUSTER" =~ ^[0-9a-f]{12}$ ]] || { echo "bad cluster id"; exit 1; }
+          secubot fix --repo target --config "$CONFIG" --scan-dir scan --triage-dir triage \
+            --cluster "$CLUSTER" --out "fix/$CLUSTER"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: secubot-fix-${{ matrix.cluster }}
+          path: |
+            fix/${{ matrix.cluster }}/result.json
+            fix/${{ matrix.cluster }}/patch.diff
+          if-no-files-found: ignore
+          retention-days: 30
+
+  publish:
+    needs: [source, scan, triage, fix]
+    # Also runs on days with nothing to triage when an open secubot issue or PR is no
+    # longer reported (auto-close).
+    if: >-
+      always() && needs.scan.result == 'success' && (
+        (needs.triage.result == 'success' && needs.triage.outputs.has_publish == 'true') ||
+        needs.scan.outputs.has_resolved == 'true')
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 30
+    concurrency:
+      group: secfix-publish-${{ needs.source.outputs.key }}
+      cancel-in-progress: false
+    permissions:
+      id-token: write # shows the console which run this is
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: ${{ inputs.egress-policy }}
+          allowed-endpoints: >
+            github.com:443 api.github.com:443 codeload.github.com:443 uploads.github.com:443
+            objects.githubusercontent.com:443 release-assets.githubusercontent.com:443
+            raw.githubusercontent.com:443 *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            pypi.org:443 files.pythonhosted.org:443 releases.astral.sh:443
+            ${{ inputs.console }}:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.secubot-repository }}
+          ref: ${{ inputs.secubot-ref }}
+          token: ${{ secrets.SECUBOT_READ_TOKEN || github.token }}
+          path: secubot
+          persist-credentials: false
+      - uses: ./secubot/.github/actions/setup-secubot
+
+      # A dry run gets read access here too, so it can't change the repository.
+      - id: access
+        name: Get access to the repository
+        env:
+          CONSOLE: ${{ inputs.console }}
+          RUN: ${{ inputs.run }}
+        run: |
+          secubot central-access --console "$CONSOLE" --run "$RUN" --purpose publish --out access
+
+      # Not the source artifact: jobs that ran repository code could have replaced it.
+      - name: Checkout target (with push credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.access.outputs.repository }}
+          ref: ${{ needs.source.outputs.sha }}
+          token: ${{ steps.access.outputs.token }}
+          path: target
+          persist-credentials: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: secubot-scan
+          path: scan
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.triage.result == 'success'
+        with:
+          name: secubot-triage
+          path: triage
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.triage.result == 'success'
+        with:
+          # Must match at least two artifacts: with a single match, download-artifact
+          # extracts straight into `path`, the artifact name that ties a result to its fix
+          # job is lost, and publish refuses the result. Triage always exists here.
+          pattern: secubot-{triage,fix-*}
+          path: fix
+
+      - name: Bot identity
+        id: ident
+        env:
+          GH_TOKEN: ${{ steps.access.outputs.token }}
+          APP_SLUG: ${{ steps.access.outputs.app_slug }}
+        run: |
+          id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          echo "name=${APP_SLUG}[bot]" >> "$GITHUB_OUTPUT"
+          echo "email=${id}+${APP_SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_OUTPUT"
+
+      - name: Publish (validate patches, push branches, open draft PRs / issues)
+        env:
+          GH_TOKEN: ${{ steps.access.outputs.token }}
+          CONFIG: ${{ steps.access.outputs.config || '.secfix.yml' }}
+          BASE_BRANCH: ${{ steps.access.outputs.branch }}
+          DRY_RUN: ${{ steps.access.outputs.dry_run }}
+          SECUBOT_REPOSITORY: ${{ steps.access.outputs.repository }}
+          SECUBOT_RUN_URL: ${{ steps.access.outputs.run_url }}
+          SECUBOT_GIT_NAME: ${{ steps.ident.outputs.name }}
+          SECUBOT_GIT_EMAIL: ${{ steps.ident.outputs.email }}
+        run: |
+          args=()
+          [ "$DRY_RUN" = "false" ] || args+=(--dry-run)
+          secubot publish --repo target --config "$CONFIG" --scan-dir scan --triage-dir triage \
+            --fix-dir fix --out publish --base-branch "$BASE_BRANCH" "${args[@]}"
+
+      - name: Give the access back
+        if: always() && steps.access.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.access.outputs.token }}
+        run: gh api -X DELETE /installation/token || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: secubot-publish
+          path: publish/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  report:
+    needs: [source, scan, triage, fix, publish]
+    if: always() && needs.scan.result == 'success'
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: ${{ inputs.egress-policy }}
+          allowed-endpoints: >
+            github.com:443 api.github.com:443 codeload.github.com:443
+            objects.githubusercontent.com:443 release-assets.githubusercontent.com:443
+            raw.githubusercontent.com:443 *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            pypi.org:443 files.pythonhosted.org:443 releases.astral.sh:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.secubot-repository }}
+          ref: ${{ inputs.secubot-ref }}
+          token: ${{ secrets.SECUBOT_READ_TOKEN || github.token }}
+          path: secubot
+          persist-credentials: false
+      - uses: ./secubot/.github/actions/setup-secubot
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: secubot-*
+          path: artifacts
+      - name: Job summary and run report
+        env:
+          P: artifacts/secubot
+          SECUBOT_REPOSITORY: ${{ needs.source.outputs.repository }}
+          SECUBOT_RUN_URL: ${{ needs.source.outputs.run_url }}
+        run: |
+          secubot summary --scan-dir "$P-scan" --triage-dir "$P-triage" --fix-dir artifacts \
+            --publish-dir "$P-publish" --out report/run-report.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: secubot-report
+          path: report/run-report.json
+          retention-days: 90

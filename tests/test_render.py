@@ -55,6 +55,14 @@ def test_pr_body_contents(report):
     assert len(body) < 65536
 
 
+def test_a_central_run_links_to_the_console_only(report):
+    c = cluster_by(report, path="goapp/main.go", line=19)
+    url = "https://secubot.example.com/runs/42"
+    body = render.finding_section(c, "https://github.com", "o/r", "42", url)
+    assert f"- Scan run: {url}" in body
+    assert "/actions/runs/" not in body and "/security/code-scanning" not in body
+
+
 def test_issue_and_titles(report):
     c = cluster_by(report, path="goapp/main.go", line=19)
     assert render.issue_title(c).startswith(f"[secfix:{c.id}] ")

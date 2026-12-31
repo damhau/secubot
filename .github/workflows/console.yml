@@ -1,0 +1,156 @@
+name: console
+
+on:
+  push:
+    branches: [main]
+    paths: [console/**, src/**, pyproject.toml, .dockerignore, .github/workflows/console.yml]
+  pull_request: # never pull_request_target: untrusted PR code must not see secrets
+    paths: [console/**, src/**, pyproject.toml, .dockerignore, .github/workflows/console.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: console
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.2"
+          enable-cache: false
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - name: Tests, including that migrations match the models
+        run: uv run pytest
+        env:
+          CONSOLE_TEST_DATABASE_URL: postgresql://postgres@localhost:5432/postgres
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: console/frontend
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.2"
+          enable-cache: false
+      - run: npm ci --ignore-scripts
+      - name: The generated API types and routes match the code
+        run: |
+          npm run api:gen
+          npm run routes:gen
+          git diff --exit-code .
+      - run: npm test
+      - run: npm run build
+
+  image-builds:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --file console/Dockerfile --tag secubot-console .
+      - name: It refuses to start without its settings
+        run: |
+          if docker run --rm secubot-console 2> refused.txt; then exit 1; fi
+          grep CONSOLE_SESSION_KEY refused.txt
+      - name: It starts, as in Kubernetes
+        run: |
+          cat > settings.env <<EOF
+          CONSOLE_DATABASE_URL=postgresql://postgres@localhost:5432/postgres
+          CONSOLE_PUBLIC_URL=https://secubot.example.com
+          CONSOLE_ALLOWED_HOSTS=["secubot.example.com"]
+          CONSOLE_SESSION_KEY=$(openssl rand -hex 32)
+          CONSOLE_ENTRA_TENANT_ID=$(uuidgen)
+          CONSOLE_ENTRA_CLIENT_ID=$(uuidgen)
+          CONSOLE_ENTRA_CLIENT_SECRET=unused
+          EOF
+          run=(docker run --network host --env-file settings.env --read-only --tmpfs /tmp --cap-drop ALL)
+          "${run[@]}" --rm secubot-console secubot-console migrate
+          "${run[@]}" --detach --name console secubot-console
+          get=(curl --silent --fail --header "Host: secubot.example.com")
+          "${get[@]}" --retry 20 --retry-delay 1 --retry-all-errors localhost:8000/api/v1/health
+          "${get[@]}" localhost:8000/ | grep '<div id="root">'
+      - if: failure()
+        run: docker logs console
+
+  image:
+    if: github.event_name == 'push'
+    needs: [backend, frontend]
+    # An image that has started finishes, and only the newest commit waits for it.
+    concurrency:
+      group: console-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Argo CD Image Updater deploys the tag that sorts last
+      - run: echo "TAG=main-$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M%S)-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: console/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/damhau/secubot-console:${{ env.TAG }}
+            ghcr.io/damhau/secubot-console:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}

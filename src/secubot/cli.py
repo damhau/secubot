@@ -298,6 +298,7 @@ def cmd_fix(args) -> int:
             claude_session,
             verifier,
             scan_dir=scan,
+            config_path=args.config,
         )
     )
     print(
@@ -319,13 +320,14 @@ def cmd_recheck(args) -> int:
         print("recheck is only available inside a secubot fix session", file=sys.stderr)
         return 2
     report = ScanReport.model_validate_json((Path(scan) / "report.json").read_text())
-    cfg = load_config(root)
+    cfg = load_config(root, os.environ.get("SECUBOT_CONFIG_PATH"))
     print(recheck(report.cluster(cid), report, cfg, root))
     return 0
 
 
 def cmd_publish(args) -> int:
     from secubot.publish import Publisher, Runner, load_inputs
+    from secubot.report import target_repository
 
     cfg = _cfg(args)
     inputs = load_inputs(
@@ -340,8 +342,9 @@ def cmd_publish(args) -> int:
         base_branch=args.base_branch or os.environ.get("GITHUB_REF_NAME", "main"),
         instance=args.instance,
         server=os.environ.get("GITHUB_SERVER_URL", "https://github.com"),
-        repo=os.environ.get("GITHUB_REPOSITORY", ""),
+        repo=target_repository(),
         run_id=os.environ.get("GITHUB_RUN_ID", ""),
+        run_url=os.environ.get("SECUBOT_RUN_URL", ""),
         git_name=os.environ.get("SECUBOT_GIT_NAME", "github-actions[bot]"),
         git_email=os.environ.get(
             "SECUBOT_GIT_EMAIL", "41898282+github-actions[bot]@users.noreply.github.com"
@@ -374,7 +377,7 @@ def cmd_summary(args) -> int:
     from secubot import render
     from secubot.fix import FixResult
     from secubot.models import ScanReport
-    from secubot.report import fleet_entry
+    from secubot.report import fleet_entry, target_repository
     from secubot.state import Selection
     from secubot.triage import TriageResult
 
@@ -403,7 +406,7 @@ def cmd_summary(args) -> int:
         triage,
         fixes,
         actions,
-        repository=published.get("repository") or os.environ.get("GITHUB_REPOSITORY", ""),
+        repository=published.get("repository") or target_repository(),
         dry_run=bool(published.get("dry_run")),
     )
     target = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -414,6 +417,34 @@ def cmd_summary(args) -> int:
         print(md)
     if args.out:
         _write_json(Path(args.out), fleet_entry(report, selection, triage, fixes, actions))
+    return 0
+
+
+def cmd_central_access(args) -> int:
+    from secubot.central import AccessError, request_access
+
+    try:
+        access = request_access(args.console, args.run, args.purpose)
+    except AccessError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"::add-mask::{access.token}")
+    config = ""
+    if access.config is not None:
+        path = Path(args.out).resolve() / "secfix.yml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(access.config, encoding="utf-8")
+        config = str(path)
+    _gh_output(
+        token=access.token,
+        repository=access.repository,
+        key=access.repository.replace("/", "--"),
+        branch=access.branch,
+        dry_run=str(access.dry_run).lower(),
+        run_url=access.run_url,
+        app_slug=access.app_slug,
+        config=config,
+    )
     return 0
 
 
@@ -486,6 +517,17 @@ def build_parser() -> argparse.ArgumentParser:
             sp.add_argument("--config", default=None, help="path relative to --repo")
         sp.set_defaults(func=func)
         return sp
+
+    sp = add(
+        "central-access",
+        cmd_central_access,
+        "in a central run: get a token for the target repository from the console",
+        repo=False,
+    )
+    sp.add_argument("--console", required=True, help="host name of the console")
+    sp.add_argument("--run", required=True, help="the console's number for this run")
+    sp.add_argument("--purpose", choices=["source", "publish"], required=True)
+    sp.add_argument("--out", required=True, help="where secfix.yml goes, if the console has one")
 
     add("config-check", cmd_config_check, "validate .secfix.yml and show the effective config")
 

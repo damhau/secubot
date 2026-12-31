@@ -329,6 +329,35 @@ status. The optional control plane (`fleet.py`, `control-plane.yml`):
 
 See [onboarding](onboarding.md#control-plane-optional).
 
+## Central scans and the console
+
+The [console](../console/README.md) is a web app that connects repositories, starts their
+scans and shows the results. It keeps its own database, and pull requests, issues and
+suppressions stay in each repository.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as console
+  participant W as runner repository
+  participant T as scanned repository
+  C->>W: start scan.yml with a run number
+  W->>C: source job: GitHub's signed identity
+  C->>W: read token for one repository, settings of the run
+  W->>T: clone code, read state
+  W->>W: claude-security, scan, triage, fix (no tokens)
+  W->>C: publish job: identity again
+  C->>W: write token, unless it is a dry run
+  W->>T: branch, draft pull request, issue, suppressions
+  C->>W: read the run's artifacts
+```
+
+`central.yml` has the same jobs as `secfix.yml`, with a `source` job first that gets the
+code and hands it on as an artifact. `central.py` is its client for the console.
+
+A repository that runs `secfix.yml` itself can be connected too. The console then only
+reads its runs and doesn't start any.
+
 ## Module map
 
 | Module | Responsibility |
@@ -344,5 +373,6 @@ See [onboarding](onboarding.md#control-plane-optional).
 | `fix.py`, `patch.py` | fix loop, verification, diff validation |
 | `render.py`, `publish.py` | sanitised markdown; branches, PRs, issues, state commits |
 | `report.py`, `fleet.py` | run report; control plane dispatch and dashboard |
+| `central.py` | asks the console for a run's settings and tokens |
 | `cli.py` | `secubot <subcommand>`, one per workflow step |
 | `onboard/` | `secubot onboard` wizard (local only, `onboard` extra): analyse a clone, render `.secfix.yml` / caller / `dependabot.yml`, set secrets and settings through `gh`, open the PR. `settings.py` reads `~/.config/secubot/config.toml` |

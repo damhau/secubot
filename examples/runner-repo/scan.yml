@@ -1,0 +1,30 @@
+# .github/workflows/scan.yml in the private runner repository of a secubot console.
+# The console starts it; see console/README.md for the setup.
+name: scan
+run-name: ${{ inputs.repository }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The console's number for this run
+        required: true
+        type: string
+      repository:
+        description: Only shown in the list of runs; the console decides what is scanned
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  scan:
+    uses: damhau/secubot/.github/workflows/central.yml@v1
+    permissions:
+      id-token: write
+      actions: read
+    with:
+      run: ${{ inputs.run }}
+      console: secubot.example.com
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

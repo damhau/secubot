@@ -4,6 +4,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 dist/
+node_modules/
+.tanstack/
+*.tsbuildinfo
 build/
 *.egg-info/
 # local pipeline runs

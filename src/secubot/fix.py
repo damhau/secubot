@@ -324,6 +324,7 @@ async def fix_cluster(
     factory: AgentFactory,
     verifier: Verifier,
     scan_dir: Path | None = None,
+    config_path: str | None = None,
 ) -> FixResult:
     out_dir.mkdir(parents=True, exist_ok=True)
     result = FixResult(cluster_id=cluster.id, status="failed")
@@ -349,6 +350,8 @@ async def fix_cluster(
     if scan_dir is not None:
         extra_env["SECUBOT_SCAN_DIR"] = str(scan_dir.resolve())
         extra_env["SECUBOT_REPO_ROOT"] = str(repo_root.resolve())
+    if config_path:
+        extra_env["SECUBOT_CONFIG_PATH"] = config_path
     spec = SessionSpec(
         cwd=repo_root,
         model=cfg.models.fix,

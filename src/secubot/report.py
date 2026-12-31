@@ -24,6 +24,11 @@ def waiting_upstream(selection: Selection | None, actions: list[dict]) -> int:
     return len(skipped | parked)
 
 
+def target_repository() -> str:
+    """The scanned repository; in a central run, not the one the workflow runs in."""
+    return os.environ.get("SECUBOT_REPOSITORY") or os.environ.get("GITHUB_REPOSITORY", "")
+
+
 def fleet_entry(
     report: ScanReport,
     selection: Selection | None,
@@ -31,15 +36,16 @@ def fleet_entry(
     fixes: dict[str, FixResult],
     actions: list[dict],
 ) -> dict:
+    repository = target_repository()
     return {
         "schema": REPORT_SCHEMA,
         "secubot": __version__,
-        "repository": os.environ.get("GITHUB_REPOSITORY", ""),
+        "repository": repository,
         "run_id": os.environ.get("GITHUB_RUN_ID", ""),
-        "run_url": (
-            f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/"
-            f"{os.environ.get('GITHUB_REPOSITORY', '')}/actions/runs/"
-            f"{os.environ.get('GITHUB_RUN_ID', '')}"
+        "run_url": os.environ.get("SECUBOT_RUN_URL")
+        or (
+            f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repository}"
+            f"/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}"
         ),
         "base_sha": report.base_sha,
         "generated_at": dt.datetime.now(dt.UTC).isoformat(),

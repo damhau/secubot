@@ -3,7 +3,7 @@
 secubot does one specific job: on a schedule, it acts on the findings of **deterministic
 scanners you already trust**, with a verified fix or an issue, inside your own CI and under
 your own controls. Several products overlap with parts of that. Most of them are
-complements rather than replacements. These notes were checked in November 2026; check
+complements rather than replacements. These notes were checked in December 2026; check
 the linked pages for current scope and pricing.
 
 ## Summary
@@ -16,7 +16,7 @@ the linked pages for current scope and pricing.
 | `/security-review`, Code Review, security-guidance plugin | Claude | in-session / review comments | while writing code, on PRs | catching new issues before merge |
 | **claude-code-action** | whatever you prompt | whatever you prompt | your GitHub Actions | building your own Claude workflows on the official action |
 | **OpenHands Vulnerability Fixer** | Trivy, or uploaded scanner reports | PRs | self-hosted or OpenHands Cloud | you want an open-source, model-agnostic agent |
-| **Copilot Autofix** / agentic autofix | CodeQL code scanning alerts | suggestions / draft PR (agentic) | GitHub | CodeQL is your main scanner and you have GitHub Code Security |
+| **GitHub**: CodeQL, AI Scan, Copilot and agentic autofix | CodeQL, a model (AI Scan, preview) | suggestions / draft PR (agentic) | GitHub | your repositories are public, or you pay for GitHub Code Security |
 | **Dependabot / Renovate** | advisories in manifests | version bump PRs | GitHub / self-hosted | simple dependency upgrades (secubot defers to them) |
 
 ## Claude Security
@@ -88,27 +88,42 @@ OpenHands Automations.
 
   Measure it against the controls in [security.md](security.md).
 
-## GitHub Copilot Autofix
+## GitHub Code Security
 
-- **Copilot Autofix** generates fix suggestions for **CodeQL** code scanning alerts. It is
-  free on public repositories, and needs GitHub Code Security on private ones. Security
-  campaigns can group up to 1,000 alerts for fix suggestions.
-- **Agentic autofix** (generally available since October 2026, GitHub Enterprise Cloud
-  with Code Security or Advanced Security):
-  - Assign a default-branch alert, or up to 25 together, to Copilot.
-  - Copilot plans a fix, validates it by **re-running CodeQL**, and opens a **draft PR**.
-  - It consumes AI credits from the Code Security budget, plus Actions minutes.
-  - Validation uses the default CodeQL query suite, so results from custom queries or
-    other tools aren't confirmed. GitHub's documentation describes CodeQL alerts only.
+- **Copilot Autofix** suggests fixes for **CodeQL** code scanning alerts. Security campaigns
+  can group up to 1,000 alerts for fix suggestions.
+- **Agentic autofix**:
+  - Assign a default-branch alert, or up to 25 together, to Copilot. It plans a fix and opens
+    a **draft PR**.
+  - It accepts alerts of other tools too, but validates by **re-running CodeQL**. It can't
+    confirm that another tool's finding, or one from a custom query, is gone.
+  - It uses AI credits and Actions minutes.
+- **AI Scan** (public preview) has a model read a repository, on demand or every week. A scan
+  stops after 30 minutes or 150,000 AI credits; one credit costs $0.01.
+- **Dependabot alerts** can be assigned to a coding agent (Copilot, Claude or Codex). That
+  needs a Code Security licence, on public repositories too, and a Copilot plan.
 
-**Choose it** if your code findings come from CodeQL and you have the licences. It is
-deeply integrated and needs no pipeline of your own.
+What it costs depends on the repository:
 
-secubot fits better if your findings come from other scanners, mainly dependency and Go
-reachability findings (govulncheck), semgrep, gosec and bandit. It also fits if you want
-the triage step, with an adversarial second opinion and auto-suppression with expiry, and
-a configuration you can audit and change. The two can run side by side. secubot uploads
-under `secubot/<tool>` categories, so its alerts don't collide with CodeQL's.
+| Repository | CodeQL, autofix, AI Scan |
+|---|---|
+| Public, personal account or organisation | free of licence costs; autofix and AI Scan use AI credits |
+| Private, organisation on GitHub Team or Enterprise | Code Security: $30 a month for each active committer. GitHub Team: $4 a month for each user |
+| Private, personal account | not available |
+
+**Choose it** if your repositories are public or already licensed, and code findings matter
+more to you than dependency findings. It needs no pipeline of your own.
+
+secubot fits better if:
+
+- your repositories are private and in a personal account
+- your findings come from other scanners, mainly dependency and Go reachability findings
+  (govulncheck), semgrep, gosec and bandit
+- you want every fix checked with your own build, your tests and the scanner that found it
+- you want the triage step, with an adversarial second opinion and suppressions that expire
+
+The two can run side by side. secubot uploads under `secubot/<tool>` categories, so its
+alerts don't collide with CodeQL's.
 
 ## Building it yourself vs. secubot
 
@@ -131,5 +146,8 @@ what secubot provides:
 - [claude-code-action security advisory, CVE-2026-47751](https://releasealert.dev/cve/CVE-2026-47751)
 - [OpenHands Vulnerability Fixer announcement](https://www.openhands.dev/blog/20260303-vulnerability-fixer), [docs](https://docs.openhands.dev/openhands/usage/use-cases/vulnerability-remediation)
 - [Copilot Autofix for code scanning (GitHub Docs)](https://docs.github.com/en/code-security/concepts/code-scanning/autofix-for-code-scanning)
+- [AI Scan for repositories (GitHub Docs)](https://docs.github.com/en/code-security/concepts/code-scanning/ai-scan-for-repositories)
+- [GitHub Advanced Security billing (GitHub Docs)](https://docs.github.com/en/billing/concepts/product-billing/github-advanced-security), [prices](https://github.com/security/plans)
+- [Assigning Dependabot alerts to agents (GitHub changelog, 2026-04-07)](https://github.blog/changelog/2026-04-07-dependabot-alerts-are-now-assignable-to-ai-agents-for-remediation)
 - [Agentic autofix GA (GitHub changelog, 2026-10-15)](https://github.blog/changelog/2026-10-15-agentic-autofix-for-code-scanning-alerts-general-availability)
 - [Security campaigns GA (GitHub changelog, 2025-04-08)](https://github.blog/changelog/2025-04-08-security-campaigns-are-now-generally-available-to-help-address-security-debt-at-scale)
