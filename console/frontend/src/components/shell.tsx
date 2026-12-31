@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
 import { api } from "@/api/client"
-import { useSession } from "@/hooks/use-session"
+import { useCanChange, useSession } from "@/hooks/use-session"
 import { openCount } from "@/lib/findings"
 import { Button } from "./button"
 import { Panel, Problem } from "./layout"
@@ -19,6 +19,11 @@ const NAV = [
     icon: <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM12 8.5v4M12 15.8v.1" />,
   },
   { to: "/cost", label: "Cost", icon: <path d="M4 20V10M10 20V4M16 20v-7M21 20H3" /> },
+  {
+    to: "/access",
+    label: "Claude",
+    icon: <path d="M15.5 14.5a5.5 5.5 0 1 0-5.2-3.7L3 18v3h4v-2.5h2.5V16l1.7-1.7a5.5 5.5 0 0 0 4.3.2zM16.5 7.5v.1" />,
+  },
 ] as const
 
 function Icon({ children }: { children: ReactNode }) {
@@ -80,6 +85,7 @@ function Account() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
+  const canChange = useCanChange()
   return (
     <div className="min-h-dvh md:flex">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b bg-ground px-4 pt-3 pb-2 md:sticky md:top-0 md:h-dvh md:w-56 md:shrink-0 md:flex-col md:flex-nowrap md:items-stretch md:justify-start md:gap-5 md:overflow-y-auto md:border-r md:border-b-0 md:px-3 md:py-4">
@@ -87,7 +93,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <Brand />
         </Link>
         <nav aria-label="Main" className="flex gap-0.5 max-md:order-last max-md:w-full md:flex-col">
-          {NAV.map((n) => (
+          {NAV.filter((n) => canChange || n.to !== "/access").map((n) => (
             <Link
               key={n.to}
               to={n.to}

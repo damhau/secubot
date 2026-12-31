@@ -64,8 +64,8 @@ def configure_logging(level: str = "INFO", env: str = "dev") -> None:
         )
     handler.setFormatter(fmt)
     root.addHandler(handler)
-    # httpx logs whole URLs, and GitHub's download links carry a signature.
-    for name in ("uvicorn.access", "httpx", "httpcore", "githubkit"):
+    # httpx2 logs whole URLs, and GitHub's download links carry a signature.
+    for name in ("uvicorn.access", "httpx2", "httpcore2", "githubkit"):
         logging.getLogger(name).setLevel(logging.WARNING)
 
 

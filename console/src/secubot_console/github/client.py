@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, TypeVar
 
-import httpx
+import httpx2
 from fastapi import Depends, Request, status
 from githubkit import GitHub
 from githubkit.auth import AppAuthStrategy, TokenAuthStrategy
@@ -210,7 +210,7 @@ class RepoClient(_Client):
                     await raw.aclose()
         except GitHubException as e:
             raise _translated(e, action) from e
-        except httpx.HTTPError as e:
+        except httpx2.HTTPError as e:
             logger.warning(
                 "github.download.failed", extra={"action": action, "error": type(e).__name__}
             )
@@ -261,7 +261,7 @@ class GitHubApp:
         app_id: str,
         private_key: str,
         owners: list[str],
-        transport: httpx.AsyncBaseTransport | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self._transport = transport
         self._owners = {o.lower() for o in owners}
@@ -352,7 +352,7 @@ class GitHubAccess:
     """
 
     def __init__(
-        self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None
+        self, settings: Settings, transport: httpx2.AsyncBaseTransport | None = None
     ) -> None:
         self._settings = settings
         self._app: GitHubApp | None = None

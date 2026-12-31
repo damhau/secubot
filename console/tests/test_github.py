@@ -3,7 +3,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import httpx
+import httpx2
 import pytest
 from githubkit import GitHub
 
@@ -63,7 +63,7 @@ async def test_a_long_rate_limit_fails_at_once(fake_github, github):
     client = await github.app.repository("octo/app")
     reset = str(int(time.time()) + 3000)
     headers = {"x-ratelimit-remaining": "0", "x-ratelimit-reset": reset}
-    fake_github.failures = [httpx.Response(403, headers=headers, json={"message": "limit"})]
+    fake_github.failures = [httpx2.Response(403, headers=headers, json={"message": "limit"})]
     started = time.monotonic()
     with pytest.raises(GitHubBusyError):
         await client.info()
@@ -73,7 +73,7 @@ async def test_a_long_rate_limit_fails_at_once(fake_github, github):
 async def test_a_short_rate_limit_is_retried(fake_github, github):
     client = await github.app.repository("octo/app")
     fake_github.failures = [
-        httpx.Response(403, headers={"retry-after": "1"}, json={"message": "secondary rate limit"})
+        httpx2.Response(403, headers={"retry-after": "1"}, json={"message": "secondary rate limit"})
     ]
     assert (await client.info()).full_name == "octo/app"
 
@@ -119,6 +119,30 @@ async def test_a_download_is_read_to_its_end_from_where_github_redirects():
             assert await client.tarball("main", len(content)) == content
         server.shutdown()
     assert seen == {"/repos/octo/app/tarball/main": "token secret", "/file": None}
+
+
+async def test_a_broken_download_is_explained_and_its_link_is_not_logged(app, caplog):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("content-length", "100")
+            self.end_headers()
+            self.wfile.write(b"half")
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}/signed/"
+        client = RepoClient(
+            GitHub("secret", base_url=url, http_cache=False, trust_env=False), "octo/app"
+        )
+        with pytest.raises(GitHubError, match="could not"):
+            await client.tarball("main", 1000)
+        server.shutdown()
+    assert "github.download.failed" in caplog.text
+    assert "signed" not in caplog.text
 
 
 async def test_the_runner_app_can_only_reach_the_runner_repository(fake_github, github):

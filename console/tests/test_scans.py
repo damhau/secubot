@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-import httpx
+import httpx2
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -79,7 +79,7 @@ def ask(app, monkeypatch):
     """Asks for access the way a job does, with some claims of its identity changed."""
     monkeypatch.setattr(app.state.identities, "_key", lambda token: KEY.public_key())
 
-    async def send(run: Run, purpose: str = "source", key=KEY, **claims) -> httpx.Response:
+    async def send(run: Run, purpose: str = "source", key=KEY, **claims) -> httpx2.Response:
         body = {
             "iss": ISSUER,
             "aud": "http://localhost:8000",
@@ -93,8 +93,8 @@ def ask(app, monkeypatch):
             "job_workflow_ref": "damhau/secubot/.github/workflows/central.yml@refs/tags/v1",
         } | claims
         token = jwt.encode(body, key, algorithm="RS256")
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+        transport = httpx2.ASGITransport(app=app)
+        async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
             return await client.post(
                 f"/runner/runs/{run.id}/access",
                 json={"purpose": purpose},

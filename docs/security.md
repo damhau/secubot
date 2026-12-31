@@ -91,6 +91,11 @@ The console's GitHub App can write to every connected repository, so its private
 most valuable secret of the setup. It has no **Workflows** permission: a token can't change
 what CI runs. The console never clones or runs repository code.
 
+Access tokens for the console's [MCP server](../console/README.md#use-it-from-claude) read
+everything the console shows. The console stores only their SHA-256 hash, they expire, and
+they can't change anything unless their creator allowed it. No token can let a repository go
+live or change its configuration, because the model that holds it reads text from scanned code.
+
 ### The agent (triage and fix)
 
 | Control | Effect |

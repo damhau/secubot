@@ -1,7 +1,8 @@
+import asyncio
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
-import httpx
+import httpx2
 import psycopg
 import pytest
 from alembic import command
@@ -77,8 +78,22 @@ def github_access(settings: Settings, fake_github: FakeGitHub) -> GitHubAccess:
 @pytest.fixture
 async def app(settings: Settings, github_access: GitHubAccess) -> AsyncIterator[FastAPI]:
     app = create_app(settings, github_access)
-    async with app.router.lifespan_context(app):
+    started, stop = asyncio.Event(), asyncio.Event()
+
+    async def live() -> None:
+        async with app.router.lifespan_context(app):
+            started.set()
+            await stop.wait()
+
+    # pytest sets up and tears down in different tasks, but the MCP server must end in its own.
+    running = asyncio.create_task(live())
+    waiting = asyncio.create_task(started.wait())
+    await asyncio.wait({running, waiting}, return_when=asyncio.FIRST_COMPLETED)
+    waiting.cancel()
+    if not running.done():
         yield app
+    stop.set()
+    await running
 
 
 @pytest.fixture
@@ -87,9 +102,9 @@ def sessions(app: FastAPI) -> Sessions:
     return found
 
 
-def client_for(app: FastAPI, user: User | None = None) -> httpx.AsyncClient:
-    client = httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://localhost:8000"
+def client_for(app: FastAPI, user: User | None = None) -> httpx2.AsyncClient:
+    client = httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app), base_url="http://localhost:8000"
     )
     if user:
         auth: Auth = app.state.auth
@@ -103,18 +118,18 @@ def client_for(app: FastAPI, user: User | None = None) -> httpx.AsyncClient:
 
 
 @pytest.fixture
-async def anonymous(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+async def anonymous(app: FastAPI) -> AsyncIterator[httpx2.AsyncClient]:
     async with client_for(app) as client:
         yield client
 
 
 @pytest.fixture
-async def viewer(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+async def viewer(app: FastAPI) -> AsyncIterator[httpx2.AsyncClient]:
     async with client_for(app, User(name="viewer@example.com", role="viewer")) as client:
         yield client
 
 
 @pytest.fixture
-async def admin(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+async def admin(app: FastAPI) -> AsyncIterator[httpx2.AsyncClient]:
     async with client_for(app, User(name="admin@example.com", role="admin")) as client:
         yield client

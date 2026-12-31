@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.routing import Route
 
 from secubot_console.access.entra import Entra
 from secubot_console.access.router import pages as entra_pages
@@ -17,6 +18,8 @@ from secubot_console.core.exceptions import NotFoundError, register_exception_ha
 from secubot_console.core.logging import RequestLoggingMiddleware, configure_logging
 from secubot_console.core.security import Auth, SecurityMiddleware
 from secubot_console.github.client import GitHubAccess
+from secubot_console.mcp.server import PATH as MCP_PATH
+from secubot_console.mcp.server import McpEndpoint
 from secubot_console.repositories.sync import RepositorySync
 from secubot_console.scans.identity import IdentityVerifier
 from secubot_console.scans.router import router as runner_router
@@ -40,7 +43,8 @@ def _mount_frontend(app: FastAPI, settings: Settings) -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> FileResponse:
-        if path.startswith("api/"):
+        # MCP clients look for a sign-in server here, and must not mistake a page for one.
+        if path.startswith(("api/", ".well-known/")):
             raise NotFoundError(f"/{path} not found")
         candidate = (dist / path).resolve()
         if path and candidate.is_file() and candidate.is_relative_to(dist.resolve()):
@@ -66,13 +70,16 @@ def create_app(settings: Settings | None = None, github: GitHubAccess | None = N
         ],
     )
 
+    mcp = McpEndpoint(settings, sessions, auth, github, worker)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if settings.WORKER:
             worker.start()
         logger.info("app.started", extra={"env": settings.ENV, "worker": settings.WORKER})
         try:
-            yield
+            async with mcp.manager.run():
+                yield
         finally:
             await worker.stop()
             await engine.dispose()
@@ -101,5 +108,6 @@ def create_app(settings: Settings | None = None, github: GitHubAccess | None = N
     app.include_router(entra_pages)
     app.include_router(runner_router)
     app.include_router(api_router)
+    app.router.routes.append(Route(MCP_PATH, endpoint=mcp, include_in_schema=False))
     _mount_frontend(app, settings)
     return app

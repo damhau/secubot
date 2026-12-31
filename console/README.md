@@ -77,6 +77,22 @@ In a fork of secubot, also set `CONSOLE_CENTRAL_WORKFLOW` to `OWNER/secubot/.git
 
 To check the health of the console, call `/api/v1/health` with its host name in the `Host` header. It fails when the database can't be reached.
 
+## Use it from Claude
+
+The console is also an [MCP](https://modelcontextprotocol.io) server, at `/mcp`. Claude can then answer questions such as "What should I fix first?" from the console's data.
+
+1. As an administrator, open **Claude** in the console and create a token.
+2. Run the command it shows, which adds secubot to Claude Code.
+
+| Token | What Claude can do |
+|---|---|
+| Every token | Read repositories, their configuration, findings, scans and cost |
+| With **Allow changes** | Also start a scan, and dismiss or reopen findings |
+
+Connecting a repository, letting it go live, and changing its configuration or spending limit are only possible in the console. Findings quote code that anyone may have written, and such text could try to steer Claude.
+
+A token works until it expires, after 365 days at most, or until an administrator revokes it. Removing its creator's role in Entra ID doesn't end it. The audit entries name the token that made a change. The client must be able to send an `Authorization` header; connectors on claude.ai need OAuth, which the console doesn't offer.
+
 ## Operate
 
 | Situation | What to do |
