@@ -34,6 +34,7 @@ class Repository(Base):
     github_id: Mapped[int] = mapped_column(BigInteger, unique=True)
     private: Mapped[bool]
     default_branch: Mapped[str] = mapped_column(String(255))
+    language: Mapped[str | None] = mapped_column(String(64))
     origin: Mapped[Origin] = mapped_column(String(16))
     workflow: Mapped[str] = mapped_column(String(255), default="secfix.yml")
     mode: Mapped[Mode] = mapped_column(String(16), default=Mode.DRY_RUN)
@@ -48,6 +49,8 @@ class Repository(Base):
     config_error: Mapped[str | None] = mapped_column(Text)
     # Used until .secfix.yml is merged.
     draft_config: Mapped[str | None] = mapped_column(Text)
+    # Goes into the same pull request as the configuration.
+    draft_dependabot: Mapped[str | None] = mapped_column(Text)
     config_pull_url: Mapped[str | None] = mapped_column(Text)
     synced_at: Mapped[datetime | None]
     sync_error: Mapped[str | None] = mapped_column(Text)

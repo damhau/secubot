@@ -192,11 +192,13 @@ async def fill(sessions: Sessions, now: datetime | None = None) -> None:
                 session.add(run)
             await session.flush()
             assert run
-            for title, path, severity, status, count, reason in rows:
-                await _add(session, repository, run, title, path, severity, status, count, reason)
+            found = [f for row in rows for f in _findings(repository, run, *row)]
+            session.add_all(found)
+            await session.flush()
+            session.add_all(e for f in found for e in _events(f, run))
 
 
-async def _add(session, repository, run, title, path, severity, status, count, reason) -> None:  # type: ignore[no-untyped-def]
+def _findings(repository, run, title, path, severity, status, count, reason):  # type: ignore[no-untyped-def]
     first = repository.connected_at
     for i in range(count):
         where = path if i == 0 else path.replace("/", f"/{i}/", 1)
@@ -242,21 +244,21 @@ async def _add(session, repository, run, title, path, severity, status, count, r
         if status == "proposed":
             finding.item_kind, finding.item_number, finding.item_state = "pull_request", 48, "open"
             finding.item_url = f"https://github.com/{repository.full_name}/pull/48"
-        session.add(finding)
-        await session.flush()
-        session.add(
-            FindingEvent(finding_id=finding.id, at=first, status=FindingStatus.PENDING, reason="")
+        yield finding
+
+
+def _events(finding, run):  # type: ignore[no-untyped-def]
+    yield FindingEvent(
+        finding_id=finding.id, at=finding.first_seen_at, status=FindingStatus.PENDING, reason=""
+    )
+    if finding.status != FindingStatus.PENDING:
+        yield FindingEvent(
+            finding_id=finding.id,
+            run_id=run.id,
+            at=finding.status_since,
+            status=finding.status,
+            reason=finding.reason,
         )
-        if status != "pending":
-            session.add(
-                FindingEvent(
-                    finding_id=finding.id,
-                    run_id=run.id,
-                    at=finding.status_since,
-                    status=status,
-                    reason=reason,
-                )
-            )
 
 
 async def main() -> None:

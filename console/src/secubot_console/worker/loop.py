@@ -4,7 +4,9 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable, Sequence
+from typing import Annotated
 
+from fastapi import Depends, Request
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -63,3 +65,11 @@ class Worker:
                 logger.exception("worker.round.failed")
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), self._interval_s)
+
+
+def _worker(request: Request) -> Worker:
+    found: Worker = request.app.state.worker
+    return found
+
+
+WorkerDep = Annotated[Worker, Depends(_worker)]

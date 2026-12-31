@@ -18,6 +18,9 @@ from secubot_console.core.logging import RequestLoggingMiddleware, configure_log
 from secubot_console.core.security import Auth, SecurityMiddleware
 from secubot_console.github.client import GitHubAccess
 from secubot_console.repositories.sync import RepositorySync
+from secubot_console.scans.identity import IdentityVerifier
+from secubot_console.scans.router import router as runner_router
+from secubot_console.scans.runner import ScanRunner
 from secubot_console.worker.loop import Worker
 
 logger = logging.getLogger(__name__)
@@ -52,7 +55,16 @@ def create_app(settings: Settings | None = None, github: GitHubAccess | None = N
     sessions = create_sessions(engine)
     auth = Auth(settings)
     github = github or GitHubAccess(settings)
-    worker = Worker(engine, [RepositorySync(sessions, github).sync_due])
+    runner = ScanRunner(sessions, github, settings)
+    worker = Worker(
+        engine,
+        [
+            runner.follow,
+            runner.schedule,
+            runner.start_waiting,
+            RepositorySync(sessions, github).sync_due,
+        ],
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -80,12 +92,14 @@ def create_app(settings: Settings | None = None, github: GitHubAccess | None = N
     app.state.auth = auth
     app.state.entra = Entra(settings)
     app.state.github = github
+    app.state.identities = IdentityVerifier(settings)
     app.dependency_overrides[get_settings] = lambda: settings
     register_exception_handlers(app)
     app.add_middleware(SecurityMiddleware, auth=auth)
     app.add_middleware(RequestLoggingMiddleware)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.ALLOWED_HOSTS)
     app.include_router(entra_pages)
+    app.include_router(runner_router)
     app.include_router(api_router)
     _mount_frontend(app, settings)
     return app

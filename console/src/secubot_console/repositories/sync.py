@@ -6,8 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import yaml
-from pydantic import ValidationError
-from secubot.config import DEFAULT_CONFIG_PATH, SecfixConfig
+from secubot.config import DEFAULT_CONFIG_PATH
 from secubot.models import BRANCH_PREFIX
 from secubot.state import CLUSTER_ID_RE, ISSUE_TITLE_RE
 from sqlalchemy import or_, select
@@ -18,7 +17,9 @@ from secubot_console.core.exceptions import AppError
 from secubot_console.findings.models import Finding
 from secubot_console.findings.status import Item, ItemState
 from secubot_console.github.client import GitHubAccess, RepoClient
+from secubot_console.github.files import open_proposal
 from secubot_console.github.schemas import RepositoryInfo, WorkflowRun
+from secubot_console.repositories.config import config_error
 from secubot_console.repositories.models import Mode, Origin, Repository, State
 from secubot_console.runs.artifacts import MAX_ZIP, BadArtifactError, Results, artifact_part, parse
 from secubot_console.runs.importer import attach_item, save_results
@@ -33,23 +34,6 @@ OVERLAP = timedelta(days=2)
 EVERY = timedelta(minutes=10)
 
 Items = dict[str, Item]
-
-
-def config_error(text: str) -> str | None:
-    """What is wrong with a .secfix.yml, in one line for each problem."""
-    try:
-        data = yaml.safe_load(text) or {}
-        if not isinstance(data, dict):
-            return "The file must contain settings, not a list or plain text."
-        SecfixConfig.model_validate(data)
-    except yaml.YAMLError as e:
-        mark = getattr(e, "problem_mark", None)
-        where = f" on line {mark.line + 1}" if mark else ""
-        return f"This isn't valid YAML{where}."
-    except ValidationError as e:
-        lines = (f"{'.'.join(map(str, p['loc']))}: {p['msg']}" for p in e.errors()[:10])
-        return "\n".join(lines)
-    return None
 
 
 def caller_mode(text: str) -> Mode:
@@ -167,6 +151,9 @@ class RepositorySync:
     async def _describe(self, repository: Repository, client: RepoClient) -> None:
         info: RepositoryInfo = await client.info()
         config = await client.file(DEFAULT_CONFIG_PATH, info.default_branch)
+        pull_url = repository.config_pull_url
+        if pull_url:
+            pull_url = await open_proposal(client)
         caller = None
         if repository.origin == Origin.OWN:
             caller = await client.file(
@@ -176,11 +163,14 @@ class RepositorySync:
             row = await session.get_one(Repository, repository.id)
             row.full_name = info.full_name
             row.private = info.private
+            row.language = info.language
             row.default_branch = info.default_branch
             row.config_text = config.text if config else None
             row.config_error = config_error(config.text) if config else None
             if config:
-                row.draft_config = None
+                row.draft_config = row.draft_dependabot = None
+            if row.config_pull_url == repository.config_pull_url:
+                row.config_pull_url = pull_url
             if caller:
                 row.mode = caller_mode(caller.text)
 

@@ -10,8 +10,9 @@ from sqlalchemy import select
 from fake_github import zipped
 from results import artifacts, cid, cluster, triaged
 from secubot_console.findings.models import Finding, FindingEvent
+from secubot_console.repositories.config import config_error
 from secubot_console.repositories.models import Mode, Origin, Repository
-from secubot_console.repositories.sync import RepositorySync, caller_mode, config_error
+from secubot_console.repositories.sync import RepositorySync, caller_mode
 from secubot_console.runs import artifacts as reader
 from secubot_console.runs.models import Run
 

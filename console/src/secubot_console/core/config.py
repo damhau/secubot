@@ -4,7 +4,7 @@ from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from fastapi import Depends
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 CONSOLE_DIR = Path(__file__).resolve().parents[3]
@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     RUNNER_APP_ID: str = ""
     RUNNER_APP_PRIVATE_KEY: SecretStr | None = None
     RUNNER_REPOSITORY: str = ""
+    RUNNER_BRANCH: str = "main"
+    RUNNER_WORKFLOW: str = "scan.yml"
+    # The only workflow whose jobs get access to a repository.
+    CENTRAL_WORKFLOW: str = "damhau/secubot/.github/workflows/central.yml"
+    MAX_RUNNING_SCANS: int = Field(default=3, ge=1)
 
     # No scan starts once all repositories together have cost this much in a month.
     MONTHLY_LIMIT_USD: float | None = None

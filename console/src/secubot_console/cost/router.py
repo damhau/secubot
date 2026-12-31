@@ -7,9 +7,9 @@ from sqlalchemy import Date, cast, func, select
 
 from secubot_console.core.config import SettingsDep
 from secubot_console.core.db import DbSession
-from secubot_console.repositories.crud import month_start
 from secubot_console.repositories.models import Repository
 from secubot_console.runs.models import Run
+from secubot_console.scans.crud import month_start
 
 router = APIRouter(prefix="/cost", tags=["cost"])
 

@@ -1,6 +1,5 @@
 import logging
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -16,15 +15,11 @@ from secubot_console.repositories.models import Repository, State
 from secubot_console.repositories.schemas import RepositoryDetail, RepositoryOut
 from secubot_console.runs.models import Run
 from secubot_console.runs.schemas import RunOut
+from secubot_console.scans.crud import month_start, next_scan
 
 logger = logging.getLogger(__name__)
 
 HIGH = 3
-
-
-def month_start(now: datetime | None = None) -> datetime:
-    now = now or datetime.now(UTC)
-    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
 async def get_repository(session: AsyncSession, full_name: str) -> Repository:
@@ -100,11 +95,13 @@ async def _describe(
                 "full_name": r.full_name,
                 "url": f"https://github.com/{r.full_name}",
                 "private": r.private,
+                "language": r.language,
                 "origin": r.origin,
                 "mode": r.mode,
                 "state": r.state,
                 "connected_at": r.connected_at,
                 "scan_hour": r.scan_hour,
+                "next_scan": next_scan(r),
                 "findings": every[r.id],
                 "important": important[r.id],
                 "last_run": RunOut.model_validate(last[r.id]) if r.id in last else None,

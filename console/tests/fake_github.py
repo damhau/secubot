@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import re
+import tarfile
 import zipfile
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -31,6 +32,9 @@ class FakeGitHub(httpx.AsyncBaseTransport):
         self.files: dict[str, dict[str, str]] = {}
         self.pulls: dict[str, list[dict[str, Any]]] = {}
         self.issues: dict[str, list[dict[str, Any]]] = {}
+        self.branches: dict[str, set[str]] = {}
+        self.commits: dict[str, dict[str, str]] = {}
+        self.jobs: dict[int, list[dict[str, Any]]] = {}
         self.tokens: dict[str, dict[str, Any]] = {}
         self.dispatched: list[dict[str, Any]] = []
         self.requests: list[tuple[str, str]] = []
@@ -56,6 +60,16 @@ class FakeGitHub(httpx.AsyncBaseTransport):
             "write",
             self._dispatch,
         )
+        self.route("GET", repo + r"/actions/runs/(?P<id>\d+)/jobs$", "actions", "read", self._jobs)
+        self.route("PUT", repo + r"/contents/(?P<path>.+)$", "contents", "write", self._save)
+        self.route("GET", repo + r"/tarball/(?P<ref>.+)$", "contents", "read", self._tarball)
+        ref = r"/git/refs?/heads/(?P<ref>.+)$"
+        self.route("GET", repo + ref, "contents", "read", self._ref)
+        self.route("PATCH", repo + ref, "contents", "write", self._reset)
+        self.route("POST", repo + r"/git/refs$", "contents", "write", self._branch)
+        self.route("POST", repo + r"/git/trees$", "contents", "write", self._tree)
+        self.route("POST", repo + r"/git/commits$", "contents", "write", self._commit)
+        self.route("POST", repo + "/pulls$", "pull_requests", "write", self._open)
         self.route("GET", repo + "/pulls$", "pull_requests", "read", self._pulls)
         self.route("GET", repo + "/issues$", "issues", "read", self._issues)
 
@@ -144,11 +158,90 @@ class FakeGitHub(httpx.AsyncBaseTransport):
     def _file(self, request: httpx.Request, m: re.Match[str]) -> httpx.Response:
         ref = request.url.params.get("ref", "")
         found = self.files.get(m["repo"], {})
-        text = found.get(f"{ref}:{m['path']}", found.get(m["path"]))
+        text = found.get(f"{ref}:{m['path']}")
+        if text is None and ref in ("", self.repositories[m["repo"]]["default_branch"]):
+            text = found.get(m["path"])
         if text is None:
             return httpx.Response(404, json={"message": "Not Found"})
         content = base64.b64encode(text.encode()).decode()
-        return httpx.Response(200, json={"encoding": "base64", "content": content, "sha": "f1"})
+        sha = f"sha-{hash(text)}"
+        return httpx.Response(200, json={"encoding": "base64", "content": content, "sha": sha})
+
+    def _save(self, request: httpx.Request, m: re.Match[str]) -> httpx.Response:
+        body = json.loads(request.content)
+        files = self.files.setdefault(m["repo"], {})
+        key = f"{body['branch']}:{m['path']}"
+        known = files.get(key)
+        if body["branch"] not in self.branches.get(m["repo"], set()):
+            return httpx.Response(404, json={"message": "Branch not found"})
+        if body.get("sha") != (f"sha-{hash(known)}" if known is not None else None):
+            return httpx.Response(409, json={"message": "sha does not match"})
+        files[key] = base64.b64decode(body["content"]).decode()
+        return httpx.Response(200, json={})
+
+    def _tarball(self, request: httpx.Request, m: re.Match[str]) -> httpx.Response:
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+            for path, text in self.files.get(m["repo"], {}).items():
+                if ":" not in path:
+                    info = tarfile.TarInfo(f"octo-app-a1b2/{path}")
+                    info.size = len(text.encode())
+                    tar.addfile(info, io.BytesIO(text.encode()))
+        return httpx.Response(200, content=buffer.getvalue())
+
+    def _ref(self, request: httpx.Request, m: re.Match[str]) -> httpx.Response:
+        default = self.repositories[m["repo"]]["default_branch"]
+        if m["ref"] != default and m["ref"] not in self.branches.get(m["repo"], set()):
+            return httpx.Response(404, json={"message": "Not Found"})
+        return httpx.Response(200, json={"object": {"sha": f"head-{m['ref']}"}})
+
+    def _clear(self, repo: str, branch: str) -> dict[str, str]:
+        files = self.files.setdefault(repo, {})
+        for key in [k for k in files if k.startswith(f"{branch}:")]:
+            del files[key]
+        self.branches.setdefault(repo, set()).add(branch)
+        return files
+
+    def _reset(self, request: httpx.Request, m: re.Match[str]) -> httpx.Response:
+        files = self._clear(m["repo"], m["ref"])
+        files.update({f"{m['ref']}:{k}": v for k, v in files.items() if ":" not in k})
+        return httpx.Response(200, json={})
+
+    def _branch(self, request: httpx.Request, m: re.Match[str]) -> httpx.Response:
+        body = json.loads(request.content)
+        branch = body["ref"].removeprefix("refs/heads/")
+        files = self._clear(m["repo"], branch)
+        made = self.commits.get(body["sha"])
+        start = made if made is not None else {k: v for k, v in files.items() if ":" not in k}
+        files.update({f"{branch}:{k}": v for k, v in start.items()})
+        return httpx.Response(201, json={})
+
+    def _tree(self, request: httpx.Request, m: re.Match[str]) -> httpx.Response:
+        sha = f"tree-{len(self.commits)}"
+        tree = json.loads(request.content)["tree"]
+        self.commits[sha] = {t["path"]: t["content"] for t in tree}
+        return httpx.Response(201, json={"sha": sha})
+
+    def _commit(self, request: httpx.Request, m: re.Match[str]) -> httpx.Response:
+        sha = f"commit-{len(self.commits)}"
+        self.commits[sha] = self.commits[json.loads(request.content)["tree"]]
+        return httpx.Response(201, json={"sha": sha})
+
+    def _open(self, request: httpx.Request, m: re.Match[str]) -> httpx.Response:
+        body = json.loads(request.content)
+        pulls = self.pulls.setdefault(m["repo"], [])
+        number = 100 + len(pulls)
+        pull = {
+            "number": number,
+            "title": body["title"],
+            "state": "open",
+            "html_url": f"https://github.com/{m['repo']}/pull/{number}",
+            "head": {"ref": body["head"], "repo": {"full_name": m["repo"]}},
+            "updated_at": datetime.now(UTC).isoformat(),
+            "merged_at": None,
+        }
+        pulls.append(pull)
+        return httpx.Response(201, json=pull)
 
     def _runs(self, request: httpx.Request, m: re.Match[str]) -> httpx.Response:
         page = int(request.url.params.get("page", 1))
@@ -181,10 +274,26 @@ class FakeGitHub(httpx.AsyncBaseTransport):
         self.dispatched.append(
             {"repo": m["repo"], "workflow": m["wf"]} | json.loads(request.content)
         )
-        return httpx.Response(204)
+        run_id = 9000 + len(self.dispatched)
+        self.add_run(m["repo"], run_id, {}, status="queued", conclusion=None)
+        url = f"https://github.com/{m['repo']}/actions/runs/{run_id}"
+        return httpx.Response(200, json={"workflow_run_id": run_id, "html_url": url})
+
+    def finish(self, repo: str, run_id: int, artifacts: dict[str, bytes], **extra: Any) -> None:
+        for run in self.runs[repo]:
+            if run["id"] == run_id:
+                run |= {"status": "completed", "conclusion": "success"} | extra
+        self.artifacts[run_id] = list(artifacts.items())
+
+    def _jobs(self, request: httpx.Request, m: re.Match[str]) -> httpx.Response:
+        return httpx.Response(200, json={"jobs": self.jobs.get(int(m["id"]), [])})
 
     def _pulls(self, request: httpx.Request, m: re.Match[str]) -> httpx.Response:
-        return httpx.Response(200, json=self.pulls.get(m["repo"], []))
+        found = self.pulls.get(m["repo"], [])
+        if head := request.url.params.get("head"):
+            branch = head.split(":", 1)[1]
+            found = [p for p in found if p["head"]["ref"] == branch and p["state"] == "open"]
+        return httpx.Response(200, json=found)
 
     def _issues(self, request: httpx.Request, m: re.Match[str]) -> httpx.Response:
         return httpx.Response(200, json=self.issues.get(m["repo"], []))

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from secubot_console.findings.models import FindingStatus
 
@@ -81,3 +81,13 @@ class FindingDetail(BaseModel):
     last_seen_at: datetime
     status_since: datetime
     events: list[FindingEventOut]
+
+
+class Reopening(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=50)
+    """Findings of one repository."""
+
+
+class Dismissal(Reopening):
+    reason: str = Field(min_length=10, max_length=500)
+    """Saved in the repository, so everyone who can read it can read this."""

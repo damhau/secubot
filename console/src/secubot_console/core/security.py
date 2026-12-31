@@ -19,8 +19,15 @@ from starlette.responses import Response
 from starlette.types import ASGIApp
 
 from secubot_console.core.config import Settings
+from secubot_console.core.exceptions import AppError
 
 logger = logging.getLogger(__name__)
+
+
+class ReadOnlyError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "read_only"
+
 
 CSRF_HEADER = "x-console-csrf"
 # Entra ID is asked again after this long, so a removed role stops working the same day.
@@ -90,6 +97,12 @@ def current_user(request: Request) -> User:
 
 
 UserDep = Annotated[User, Depends(current_user)]
+
+
+def require_admin(user: UserDep) -> None:
+    """For reads that only make sense before a change; changes are checked for every path."""
+    if user.role != "admin":
+        raise ReadOnlyError("Your role can only view.")
 
 
 def _refuse(code: str, detail: str, status_code: int) -> JSONResponse:

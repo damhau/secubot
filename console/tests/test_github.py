@@ -87,7 +87,13 @@ async def test_the_runner_app_can_only_reach_the_runner_repository(fake_github, 
     fake_github.add_repository("octo/runner")
     await (await github.runner()).dispatch("scan.yml", "main", {"scan": "1"})
     assert fake_github.dispatched == [
-        {"repo": "octo/runner", "workflow": "scan.yml", "ref": "main", "inputs": {"scan": "1"}}
+        {
+            "repo": "octo/runner",
+            "workflow": "scan.yml",
+            "ref": "main",
+            "inputs": {"scan": "1"},
+            "return_run_details": True,
+        }
     ]
     (granted,) = fake_github.tokens.values()
     assert granted["repositories"] == ["octo/runner"]

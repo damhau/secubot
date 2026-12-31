@@ -3,7 +3,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import BigInteger, ForeignKey, Identity, Index, Numeric, String, Text, func
+from sqlalchemy import BigInteger, ForeignKey, Identity, Index, Numeric, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from secubot_console.core.db import Base
@@ -25,12 +25,22 @@ class Run(Base):
     __table_args__ = (
         Index("uq_runs_github", "repository_id", "github_run_id", "instance", unique=True),
         Index("ix_runs_repository_created", "repository_id", "created_at"),
+        # Two scans of a repository at once would open the same pull requests.
+        Index(
+            "uq_runs_unfinished",
+            "repository_id",
+            "instance",
+            unique=True,
+            postgresql_where=text("central and status in ('waiting', 'running')"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     repository_id: Mapped[int] = mapped_column(ForeignKey("repositories.id", ondelete="CASCADE"))
     # Part of a monorepo that is scanned on its own, such as "-api".
     instance: Mapped[str] = mapped_column(String(100), default="")
+    # Started by the console in the runner repository.
+    central: Mapped[bool] = mapped_column(default=False)
     trigger: Mapped[str] = mapped_column(String(32))
     requested_by: Mapped[str | None] = mapped_column(String(320))
     dry_run: Mapped[bool | None]

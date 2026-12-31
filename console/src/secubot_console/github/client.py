@@ -9,10 +9,10 @@ import logging
 import time
 from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 
 import httpx
-from fastapi import status
+from fastapi import Depends, Request, status
 from githubkit import GitHub
 from githubkit.auth import AppAuthStrategy, TokenAuthStrategy
 from githubkit.exception import (
@@ -34,6 +34,7 @@ from secubot_console.github.schemas import (
     IssuedToken,
     PullRequest,
     RepositoryInfo,
+    WorkflowJob,
     WorkflowRun,
 )
 
@@ -144,15 +145,15 @@ class RepoClient(_Client):
     def __init__(self, github: GitHub[Any], full_name: str) -> None:
         super().__init__(github)
         self.full_name = full_name
-        self._base = f"/repos/{full_name}"
+        self.base = f"/repos/{full_name}"
 
     async def info(self) -> RepositoryInfo:
-        data = await self.call("GET", self._base, "read the repository")
+        data = await self.call("GET", self.base, "read the repository")
         return RepositoryInfo.model_validate(data)
 
     async def file(self, path: str, ref: str | None = None) -> FileContent | None:
         data = await self.find(
-            f"{self._base}/contents/{path}", f"read {path}", params={"ref": ref} if ref else None
+            f"{self.base}/contents/{path}", f"read {path}", params={"ref": ref} if ref else None
         )
         if not isinstance(data, dict) or data.get("encoding") != "base64":
             return None
@@ -160,7 +161,7 @@ class RepoClient(_Client):
         return FileContent(text=text, sha=data["sha"])
 
     async def branch_sha(self, branch: str) -> str | None:
-        data = await self.find(f"{self._base}/git/ref/heads/{branch}", "read a branch")
+        data = await self.find(f"{self.base}/git/ref/heads/{branch}", "read a branch")
         return str(data["object"]["sha"]) if isinstance(data, dict) else None
 
     async def workflow_runs(
@@ -168,7 +169,7 @@ class RepoClient(_Client):
     ) -> AsyncIterator[WorkflowRun]:
         params = {"created": f">={since.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"} if since else {}
         async for run in self.pages(
-            f"{self._base}/actions/workflows/{workflow}/runs",
+            f"{self.base}/actions/workflows/{workflow}/runs",
             "list workflow runs",
             WorkflowRun,
             "workflow_runs",
@@ -177,21 +178,21 @@ class RepoClient(_Client):
             yield run
 
     async def run(self, run_id: int) -> WorkflowRun | None:
-        data = await self.find(f"{self._base}/actions/runs/{run_id}", "read a workflow run")
+        data = await self.find(f"{self.base}/actions/runs/{run_id}", "read a workflow run")
         return WorkflowRun.model_validate(data) if data else None
 
     async def artifacts(self, run_id: int) -> list[Artifact]:
-        url = f"{self._base}/actions/runs/{run_id}/artifacts"
+        url = f"{self.base}/actions/runs/{run_id}/artifacts"
         found = self.pages(url, "list artifacts", Artifact, "artifacts")
         return [a async for a in found if not a.expired]
 
     async def download(self, artifact: Artifact, max_bytes: int) -> bytes:
         return await self._bounded(
-            f"{self._base}/actions/artifacts/{artifact.id}/zip", "download an artifact", max_bytes
+            f"{self.base}/actions/artifacts/{artifact.id}/zip", "download an artifact", max_bytes
         )
 
     async def tarball(self, ref: str, max_bytes: int) -> bytes:
-        return await self._bounded(f"{self._base}/tarball/{ref}", "download the source", max_bytes)
+        return await self._bounded(f"{self.base}/tarball/{ref}", "download the source", max_bytes)
 
     async def _bounded(self, url: str, action: str, max_bytes: int) -> bytes:
         """Stops as soon as the limit is passed, whatever size GitHub announced."""
@@ -214,7 +215,7 @@ class RepoClient(_Client):
 
     async def pulls(self, since: datetime | None = None) -> AsyncIterator[PullRequest]:
         async for pull in self.pages(
-            f"{self._base}/pulls",
+            f"{self.base}/pulls",
             "list pull requests",
             PullRequest,
             state="all",
@@ -228,18 +229,26 @@ class RepoClient(_Client):
     async def issues(self, since: datetime | None = None) -> AsyncIterator[Issue]:
         params = {"since": f"{since.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"} if since else {}
         async for issue in self.pages(
-            f"{self._base}/issues", "list issues", Issue, state="all", **params
+            f"{self.base}/issues", "list issues", Issue, state="all", **params
         ):
             if issue.pull_request is None:
                 yield issue
 
-    async def dispatch(self, workflow: str, ref: str, inputs: dict[str, str]) -> None:
-        await self.call(
+    async def dispatch(self, workflow: str, ref: str, inputs: dict[str, str]) -> tuple[int, str]:
+        """The id and address of the run it started."""
+        data = await self.call(
             "POST",
-            f"{self._base}/actions/workflows/{workflow}/dispatches",
+            f"{self.base}/actions/workflows/{workflow}/dispatches",
             "start a scan",
-            json={"ref": ref, "inputs": inputs},
+            json={"ref": ref, "inputs": inputs, "return_run_details": True},
         )
+        return int(data["workflow_run_id"]), str(data["html_url"])
+
+    async def failed_jobs(self, run_id: int) -> list[str]:
+        """Without the name of the job that called the reusable workflow."""
+        url = f"{self.base}/actions/runs/{run_id}/jobs"
+        jobs = self.pages(url, "list jobs", WorkflowJob, "jobs")
+        return [j.name.split(" / ")[-1] async for j in jobs if j.failed]
 
 
 class GitHubApp:
@@ -379,3 +388,11 @@ class GitHubAccess:
             raise NotConfiguredError("The console has no runner repository yet.")
         permissions: Permissions = {"actions": "write", "metadata": "read"}
         return await self._runner.repository(self._settings.RUNNER_REPOSITORY, permissions)
+
+
+def _github(request: Request) -> GitHubAccess:
+    found: GitHubAccess = request.app.state.github
+    return found
+
+
+GitHubDep = Annotated[GitHubAccess, Depends(_github)]

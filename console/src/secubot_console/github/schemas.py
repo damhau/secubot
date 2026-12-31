@@ -48,6 +48,15 @@ class WorkflowRun(BaseModel):
         return self.status == "completed"
 
 
+class WorkflowJob(BaseModel):
+    name: str
+    conclusion: str | None = None
+
+    @property
+    def failed(self) -> bool:
+        return self.conclusion in {"failure", "timed_out"}
+
+
 class Artifact(BaseModel):
     id: int
     name: str
