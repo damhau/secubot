@@ -106,3 +106,11 @@ def test_secubot_accepts_the_commands_of_the_workflows(line, variables):
 
     if "--instance" in line:
         assert args.instance in {"-api", "-octo-shop"}
+
+
+@pytest.mark.parametrize("job", ["scan", "fix"])
+def test_central_runs_find_the_go_module_themselves(job):
+    (setup,) = (s for s in steps(CENTRAL, job) if "setup-go" in s.get("uses", ""))
+    assert "outputs.go_version_file" in setup["with"]["go-version-file"]
+    assert "stable" in setup["with"]["go-version"]
+    assert "go_version_file" in CENTRAL["jobs"]["scan"]["outputs"]

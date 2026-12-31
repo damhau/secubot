@@ -306,6 +306,23 @@ def go_modules(repo_root: Path, cfg: SecfixConfig) -> list[Path]:
     return [p.parent for p in iter_files(repo_root, cfg.skip_spec(), {"go.mod"})]
 
 
+def go_version_file(repo_root: Path, cfg: SecfixConfig) -> str:
+    """The go.mod actions/setup-go should read the Go version from ("" = latest stable).
+
+    One toolchain scans every module, so this is the module that needs the newest.
+    """
+
+    def version(module: Path) -> tuple[int, ...]:
+        text = (module / "go.mod").read_text(encoding="utf-8", errors="replace")
+        found = re.findall(r"^(?:go\s+|toolchain\s+go)(\d+(?:\.\d+)*)", text, re.MULTILINE)
+        return max((tuple(map(int, v.split("."))) for v in found), default=())
+
+    modules = go_modules(repo_root, cfg)
+    if not modules:
+        return ""
+    return (max(modules, key=version) / "go.mod").relative_to(repo_root).as_posix()
+
+
 PYTHON_MARKERS = {"pyproject.toml", "setup.py", "setup.cfg", "uv.lock", "requirements*.txt"}
 
 

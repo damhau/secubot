@@ -12,7 +12,7 @@ from collections import Counter
 from pathlib import Path
 
 from secubot import __version__
-from secubot.config import detect_languages, load_config, node_version_file
+from secubot.config import detect_languages, go_version_file, load_config, node_version_file
 
 
 def _gh_output(**values: object) -> None:
@@ -69,19 +69,30 @@ def cmd_detect(args) -> int:
     cfg = _cfg(args)
     langs = detect_languages(_repo(args), cfg)
     tools = enabled_tools(_repo(args), cfg)
+    go_version = go_version_file(_repo(args), cfg) if "go" in langs else ""
     node_version = node_version_file(_repo(args), cfg) if "node" in langs else ""
     if args.github_output:
         _gh_output(
             languages=langs,
             tools=tools,
             go=str("go" in langs).lower(),
+            go_version_file=go_version,
             python=str("python" in langs).lower(),
             node=str("node" in langs).lower(),
             node_version_file=node_version,
             image=str("trivy-image" in tools).lower(),
         )
     else:
-        print(json.dumps({"languages": langs, "tools": tools, "node_version_file": node_version}))
+        print(
+            json.dumps(
+                {
+                    "languages": langs,
+                    "tools": tools,
+                    "go_version_file": go_version,
+                    "node_version_file": node_version,
+                }
+            )
+        )
     return 0
 
 

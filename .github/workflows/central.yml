@@ -230,6 +230,7 @@ jobs:
       has_resolved: ${{ steps.select.outputs.has_resolved }}
       tools: ${{ steps.detect.outputs.tools }}
       go: ${{ steps.detect.outputs.go }}
+      go_version_file: ${{ steps.detect.outputs.go_version_file }}
       node: ${{ steps.detect.outputs.node }}
       node_version_file: ${{ steps.detect.outputs.node_version_file }}
     steps:
@@ -274,7 +275,8 @@ jobs:
         if: steps.detect.outputs.go == 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: target/go.mod
+          go-version: ${{ steps.detect.outputs.go_version_file == '' && 'stable' || '' }}
+          go-version-file: ${{ steps.detect.outputs.go_version_file && format('target/{0}', steps.detect.outputs.go_version_file) || '' }}
           cache: false
 
       - name: Install pinned scanners
@@ -443,7 +445,8 @@ jobs:
         if: needs.scan.outputs.go == 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: target/go.mod
+          go-version: ${{ needs.scan.outputs.go_version_file == '' && 'stable' || '' }}
+          go-version-file: ${{ needs.scan.outputs.go_version_file && format('target/{0}', needs.scan.outputs.go_version_file) || '' }}
           cache: false
       - name: Set up Node
         if: needs.scan.outputs.node == 'true'
