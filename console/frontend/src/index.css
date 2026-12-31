@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Hanken Grotesk", system-ui, sans-serif;
+  --font-display: "Familjen Grotesk", "Hanken Grotesk", sans-serif;
+  --color-ground: #e9eef0;
+  --color-panel: #ffffff;
+  --color-ink: #17262b;
+  --color-quiet: #51636a;
+  --color-petrol: #0f4c52;
+  --color-petrol-deep: #0a373b;
+  --color-attention: #b5440b;
+  --color-attention-deep: #8f3508;
+  --color-unknown: #1f5fa6;
+  --color-proposed: #008573;
+  --color-proposed-ink: #006b5d;
+  --color-rest: #b9c7cc;
+  --color-line: #cbd5d9;
+  --color-field: #6f8288;
+  --radius-panel: 10px;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-line);
+  }
+  body {
+    @apply bg-ground font-sans text-base leading-[1.45] text-ink;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  h1,
+  h2 {
+    @apply font-display font-semibold;
+  }
+  h1 {
+    @apply text-[2.75rem] leading-[1.1] tracking-[-0.01em] max-sm:text-[2.1rem];
+  }
+  h2 {
+    @apply text-2xl;
+  }
+  a {
+    @apply text-petrol underline hover:text-attention;
+  }
+  button:not(:disabled),
+  summary,
+  select {
+    cursor: pointer;
+  }
+  strong {
+    font-weight: 600;
+  }
+  code {
+    @apply font-mono text-sm wrap-anywhere;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-unknown);
+    outline-offset: 2px;
+  }
+}
+
+@utility field {
+  @apply w-full rounded-md border-[1.5px] border-field bg-panel px-3 py-2.5 text-ink;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dialog[open] {
+    animation: arrive 140ms ease-out;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}

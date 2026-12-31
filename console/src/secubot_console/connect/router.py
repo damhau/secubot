@@ -48,7 +48,9 @@ async def _facts(client: RepoClient, branch: str) -> RepoFacts:
 
 
 @router.get("/connect")
-async def list_candidates(session: DbSession, github: GitHubDep) -> Candidates:
+async def list_candidates(
+    session: DbSession, github: GitHubDep, settings: SettingsDep
+) -> Candidates:
     app = github.app
     installations = await app.installations(refresh=True)
     connected = {
@@ -57,7 +59,13 @@ async def list_candidates(session: DbSession, github: GitHubDep) -> Candidates:
             select(Repository.full_name).where(Repository.state != State.DISCONNECTED)
         )
     }
-    found = [r for i in installations for r in await app.repositories(i) if not r.archived]
+    runner = settings.RUNNER_REPOSITORY.lower()
+    found = [
+        r
+        for i in installations
+        for r in await app.repositories(i)
+        if not r.archived and r.full_name.lower() != runner
+    ]
     return Candidates(
         repositories=[
             Candidate(

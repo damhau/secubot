@@ -1,12 +1,14 @@
 from datetime import datetime
-from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from secubot_console.findings.models import FindingStatus
 
 
 class StatusCounts(BaseModel):
+    # The generated client then knows that every count is there.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     confirmed: int = 0
     proposed: int = 0
     pending: int = 0
@@ -14,6 +16,11 @@ class StatusCounts(BaseModel):
     dismissed: int = 0
     excluded: int = 0
     fixed: int = 0
+
+
+class FindingPlace(BaseModel):
+    id: int
+    path: str
 
 
 class FindingGroup(BaseModel):
@@ -25,8 +32,8 @@ class FindingGroup(BaseModel):
     severity: str
     status: FindingStatus
     count: int
-    ids: list[int]
-    paths: list[str]
+    members: list[FindingPlace]
+    """At most 50 of them."""
     reason: str
     item_kind: str | None
     item_number: int | None
@@ -51,6 +58,23 @@ class FindingEventOut(BaseModel):
     run_url: str | None
 
 
+class Evidence(BaseModel):
+    path: str
+    line: int | None
+    note: str
+
+
+class Judgement(BaseModel):
+    """What Claude concluded, and what its second look answered."""
+
+    reasoning: str
+    evidence: list[Evidence]
+    fix_strategy: str
+    confidence: str
+    challenge: str | None
+    challenge_holds: bool
+
+
 class FindingDetail(BaseModel):
     id: int
     repository: str
@@ -71,7 +95,7 @@ class FindingDetail(BaseModel):
     status: FindingStatus
     reason: str
     verdict: str | None
-    analysis: dict[str, Any] | None
+    judgement: Judgement | None
     cost_usd: float
     item_kind: str | None
     item_number: int | None

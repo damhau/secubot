@@ -37,14 +37,6 @@ SHOP: list[Row] = [
         "The `sort` parameter reaches the query unescaped.",
     ),
     (
-        "Session cookie without the Secure flag",
-        "api/auth/session.py",
-        "high",
-        "proposed",
-        1,
-        "The cookie is also sent over HTTP.",
-    ),
-    (
         "Container runs as root",
         "deploy/Dockerfile",
         "high",
@@ -94,6 +86,14 @@ SHOP: list[Row] = [
     ),
 ]
 GATEWAY: list[Row] = [
+    (
+        "Session cookie without the Secure flag",
+        "internal/web/session.go",
+        "high",
+        "proposed",
+        1,
+        "The cookie is also sent over HTTP.",
+    ),
     (
         "Certificate checks can be turned off",
         "internal/dial/dial.go",

@@ -82,6 +82,7 @@ async def audited(sessions) -> list[str]:
 async def test_the_list_shows_what_can_be_connected(connected, source, admin):
     source.add_repository("octo/other", private=False)
     source.add_repository("octo/old", archived=True)
+    source.add_repository("octo/runner")
     found = (await admin.get("/api/v1/connect")).json()
     assert [(r["full_name"], r["connected"]) for r in found["repositories"]] == [
         (REPO, True),

@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from typing import Any
 
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.dialects.postgresql import aggregate_order_by
@@ -7,17 +8,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from secubot_console.core.exceptions import NotFoundError
 from secubot_console.findings.models import Finding, FindingEvent, FindingStatus
 from secubot_console.findings.schemas import (
+    Evidence,
     FindingDetail,
     FindingEventOut,
     FindingGroup,
     FindingPage,
+    FindingPlace,
+    Judgement,
     StatusCounts,
 )
 from secubot_console.repositories.models import Repository, State
 from secubot_console.runs.models import Run
 
-# A row lists at most this many of its findings.
-ROW_IDS = 50
+ROW_MEMBERS = 50
 
 
 def _filters(
@@ -71,12 +74,13 @@ async def list_findings(
         Finding.severity_rank,
         Finding.status,
     )
+    by_place = (Finding.path, Finding.id)
     groups = (
         select(
             *keys,
             func.count().label("size"),
-            func.array_agg(aggregate_order_by(Finding.id, Finding.id)).label("ids"),
-            func.array_agg(aggregate_order_by(Finding.path, Finding.path)).label("paths"),
+            func.array_agg(aggregate_order_by(Finding.id, *by_place)).label("ids"),
+            func.array_agg(aggregate_order_by(Finding.path, *by_place)).label("paths"),
             func.max(Finding.status_since).label("since"),
         )
         .join(Repository, Repository.id == Finding.repository_id)
@@ -116,8 +120,10 @@ async def list_findings(
                 severity=r.severity,
                 status=r.status,
                 count=r.size,
-                ids=r.ids[:ROW_IDS],
-                paths=list(dict.fromkeys(r.paths))[:ROW_IDS],
+                members=[
+                    FindingPlace(id=i, path=path)
+                    for i, path in zip(r.ids[:ROW_MEMBERS], r.paths[:ROW_MEMBERS], strict=True)
+                ],
                 reason=firsts[r.ids[0]].reason,
                 item_kind=firsts[r.ids[0]].item_kind if r.size == 1 else None,
                 item_number=firsts[r.ids[0]].item_number if r.size == 1 else None,
@@ -142,6 +148,28 @@ async def get_finding(session: AsyncSession, finding_id: int) -> tuple[Finding, 
     return row[0], row[1]
 
 
+def judgement(saved: dict[str, Any] | None) -> Judgement | None:
+    """Tolerant, because it was saved by whatever version of secubot ran then."""
+    first = (saved or {}).get("analysis")
+    if not isinstance(first, dict):
+        return None
+    second = (saved or {}).get("challenge")
+    second = second if isinstance(second, dict) else {}
+    evidence = [
+        Evidence(path=e["path"], line=e.get("line"), note=str(e.get("note", "")))
+        for e in first.get("evidence") or []
+        if isinstance(e, dict) and isinstance(e.get("path"), str)
+    ]
+    return Judgement(
+        reasoning=str(first.get("reasoning", "")),
+        evidence=evidence,
+        fix_strategy=str(first.get("fix_strategy", "")),
+        confidence=str(first.get("confidence", "")),
+        challenge=second.get("arguments"),
+        challenge_holds=bool(second.get("challenge_holds")),
+    )
+
+
 async def finding_detail(session: AsyncSession, finding_id: int) -> FindingDetail:
     finding, repository = await get_finding(session, finding_id)
     events = await session.execute(
@@ -159,6 +187,7 @@ async def finding_detail(session: AsyncSession, finding_id: int) -> FindingDetai
         **own,
         repository=repository.full_name,
         default_branch=repository.default_branch,
+        judgement=judgement(finding.analysis),
         events=[
             FindingEventOut(
                 at=e.at,

@@ -22,10 +22,11 @@ async def test_repositories_lead_with_what_is_open(demo, viewer):
     assert list(found) == ["octo/docs", "octo/gateway", "octo/shop"]
     shop = found["octo/shop"]
     assert shop["important"] == {
-        "confirmed": 1, "proposed": 1, "pending": 3, "waiting": 1, "dismissed": 4, "excluded": 0, "fixed": 0,
+        "confirmed": 1, "proposed": 0, "pending": 3, "waiting": 1, "dismissed": 4, "excluded": 0, "fixed": 0,
     }  # fmt: skip
     assert shop["findings"]["excluded"] == 140
-    assert (shop["mode"], shop["pulls_open"], shop["max_prs"]) == ("dry_run", 1, 2)
+    assert (shop["mode"], shop["pulls_open"], shop["max_prs"]) == ("dry_run", 0, 2)
+    assert (found["octo/gateway"]["mode"], found["octo/gateway"]["pulls_open"]) == ("live", 1)
     assert shop["last_run"]["status"] == "succeeded"
     assert shop["runs"] == 34
     assert 0 <= shop["month_cost_usd"] <= shop["cost_usd"]
@@ -76,11 +77,11 @@ async def test_findings_are_filtered(demo, viewer):
 
 async def test_a_finding_shows_its_reasoning_and_history(demo, viewer):
     row = (await viewer.get("/api/v1/findings?status=proposed")).json()["items"][0]
-    assert row["item_url"] == "https://github.com/octo/shop/pull/48"
-    finding = (await viewer.get(f"/api/v1/findings/{row['ids'][0]}")).json()
-    assert finding["analysis"]["analysis"]["evidence"][0]["path"] == "api/auth/session.py"
+    assert row["item_url"] == "https://github.com/octo/gateway/pull/48"
+    finding = (await viewer.get(f"/api/v1/findings/{row['members'][0]['id']}")).json()
+    assert finding["judgement"]["evidence"][0]["path"] == "internal/web/session.go"
     assert [e["status"] for e in finding["events"]] == ["proposed", "pending"]
-    assert finding["events"][0]["run_url"].startswith("https://github.com/octo/shop/actions")
+    assert finding["events"][0]["run_url"].startswith("https://github.com/octo/gateway/actions")
     assert (await viewer.get("/api/v1/findings/999999")).status_code == 404
 
 
