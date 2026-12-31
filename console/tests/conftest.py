@@ -50,6 +50,7 @@ def settings(database_url: str, tmp_path: Path) -> Settings:
         DATABASE_URL=database_url,
         STATIC_DIR=tmp_path / "no-frontend",
         ALLOWED_HOSTS=["localhost"],
+        WORKER=False,
         SESSION_KEY="k" * 32,
         ENTRA_TENANT_ID=TENANT,
         ENTRA_CLIENT_ID=CLIENT,

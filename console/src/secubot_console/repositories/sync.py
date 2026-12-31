@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from secubot.config import DEFAULT_CONFIG_PATH, SecfixConfig
 from secubot.models import BRANCH_PREFIX
 from secubot.state import CLUSTER_ID_RE, ISSUE_TITLE_RE
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from secubot_console.core.db import Sessions
@@ -19,7 +19,7 @@ from secubot_console.findings.models import Finding
 from secubot_console.findings.status import Item, ItemState
 from secubot_console.github.client import GitHubAccess, RepoClient
 from secubot_console.github.schemas import RepositoryInfo, WorkflowRun
-from secubot_console.repositories.models import Mode, Origin, Repository
+from secubot_console.repositories.models import Mode, Origin, Repository, State
 from secubot_console.runs.artifacts import MAX_ZIP, BadArtifactError, Results, artifact_part, parse
 from secubot_console.runs.importer import attach_item, save_results
 from secubot_console.runs.models import Run, RunStatus
@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 HISTORY = timedelta(days=90)
 # Runs are listed again this far back, to notice one that was started again.
 OVERLAP = timedelta(days=2)
+EVERY = timedelta(minutes=10)
 
 Items = dict[str, Item]
 
@@ -119,6 +120,26 @@ class RepositorySync:
     def __init__(self, sessions: Sessions, github: GitHubAccess) -> None:
         self._sessions = sessions
         self._github = github
+
+    async def sync_due(self) -> None:
+        if not self._github.configured:
+            return
+        async with self._sessions() as session:
+            due = (
+                await session.scalars(
+                    select(Repository.id)
+                    .where(
+                        Repository.state != State.DISCONNECTED,
+                        or_(
+                            Repository.synced_at.is_(None),
+                            Repository.synced_at < datetime.now(UTC) - EVERY,
+                        ),
+                    )
+                    .order_by(Repository.synced_at.nulls_first())
+                )
+            ).all()
+        for repository_id in due:
+            await self.sync(repository_id)
 
     async def sync(self, repository_id: int) -> None:
         async with self._sessions() as session:

@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     DATABASE_URL: SecretStr = SecretStr("postgresql://localhost/secubot_console")
     STATIC_DIR: Path = CONSOLE_DIR / "frontend/dist"
 
+    # Off in a process that should only answer requests.
+    WORKER: bool = True
+
     AUTH: bool = True
     ALLOWED_HOSTS: list[str] = ["localhost", "127.0.0.1"]
     # Where browsers reach the console; Entra ID sends people back here after sign-in.
@@ -35,6 +38,9 @@ class Settings(BaseSettings):
     RUNNER_APP_ID: str = ""
     RUNNER_APP_PRIVATE_KEY: SecretStr | None = None
     RUNNER_REPOSITORY: str = ""
+
+    # No scan starts once all repositories together have cost this much in a month.
+    MONTHLY_LIMIT_USD: float | None = None
 
     @model_validator(mode="after")
     def _safe_in_production(self) -> Self:
