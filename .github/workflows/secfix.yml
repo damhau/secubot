@@ -122,7 +122,7 @@ jobs:
           INSTANCE: ${{ inputs.instance }}
         run: |
           secubot claude-security-plan --repo target --config "$CONFIG" --dir claude-security \
-            --instance "$INSTANCE" --github-output
+            --instance="$INSTANCE" --github-output
 
       - name: Prepare the agent sandbox
         if: steps.plan.outputs.mode == 'scan'
@@ -630,7 +630,7 @@ jobs:
           args=()
           [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
           secubot publish --repo target --config "$CONFIG" --scan-dir scan --triage-dir triage \
-            --fix-dir fix --out publish --base-branch "$BASE_BRANCH" --instance "$INSTANCE" \
+            --fix-dir fix --out publish --base-branch "$BASE_BRANCH" --instance="$INSTANCE" \
             "${args[@]}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -1,9 +1,12 @@
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
+
+from secubot.cli import build_parser
 
 WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
 CENTRAL = yaml.safe_load((WORKFLOWS / "central.yml").read_text())
@@ -78,3 +81,28 @@ def test_both_workflows_run_the_same_release():
         return workflow[True]["workflow_call"]["inputs"]["secubot-ref"]["default"]
 
     assert ref(CENTRAL) == ref(OWN)
+
+
+def secubot_commands():
+    for name, workflow in (("central", CENTRAL), ("secfix", OWN)):
+        for job in workflow["jobs"]:
+            for step in steps(workflow, job):
+                script = step.get("run", "").replace("\\\n", " ")
+                for line in re.findall(r"^\s*(secubot [a-z].*)$", script, re.MULTILINE):
+                    yield pytest.param(
+                        line, set(step.get("env", {})), id=f"{name}-{job}-{line[8:30]}"
+                    )
+
+
+@pytest.mark.parametrize("line,variables", secubot_commands())
+def test_secubot_accepts_the_commands_of_the_workflows(line, variables):
+    # An instance starts with a dash, so argparse takes it for an option without `=`.
+    env = dict.fromkeys(variables, "value") | {"INSTANCE": "-api", "KEY": "octo-shop"}
+    shell = 'secubot() { printf "%s\\0" "$@"; }; args=(); ' + line
+    result = subprocess.run(["bash", "-c", shell], env=env, capture_output=True, check=True)
+    argv = result.stdout.decode().split("\0")[:-1]
+
+    args = build_parser().parse_args(argv)
+
+    if "--instance" in line:
+        assert args.instance in {"-api", "-octo-shop"}

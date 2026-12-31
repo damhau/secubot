@@ -136,7 +136,7 @@ jobs:
         run: |
           mkdir -p claude-security
           secubot claude-security-plan --repo target --config "$CONFIG" --dir claude-security \
-            --instance "-$KEY" --github-output
+            --instance="-$KEY" --github-output
 
       - name: Pack the source
         run: |
