@@ -55,17 +55,27 @@ class Artifact(BaseModel):
     expired: bool = False
 
 
+class Author(BaseModel):
+    login: str = ""
+    type: str = ""
+
+
 class PullRequest(BaseModel):
     class Head(BaseModel):
+        class Repo(BaseModel):
+            full_name: str
+
         ref: str
+        repo: Repo | None = None
 
     number: int
     title: str = ""
     state: str
     html_url: str
     head: Head
+    user: Author | None = None
+    updated_at: datetime
     merged_at: datetime | None = None
-    closed_at: datetime | None = None
 
 
 class Issue(BaseModel):
@@ -74,7 +84,7 @@ class Issue(BaseModel):
     state: str
     state_reason: str | None = None
     html_url: str
-    closed_at: datetime | None = None
+    user: Author | None = None
     pull_request: dict[str, Any] | None = None
 
 

@@ -212,14 +212,21 @@ class RepoClient(_Client):
             raise GitHubError(f"GitHub could not {action}.") from e
         return bytes(data)
 
-    async def pulls(self) -> AsyncIterator[PullRequest]:
+    async def pulls(self, since: datetime | None = None) -> AsyncIterator[PullRequest]:
         async for pull in self.pages(
-            f"{self._base}/pulls", "list pull requests", PullRequest, state="all"
+            f"{self._base}/pulls",
+            "list pull requests",
+            PullRequest,
+            state="all",
+            sort="updated",
+            direction="desc",
         ):
+            if since and pull.updated_at < since:
+                return
             yield pull
 
-    async def issues(self, labels: str = "") -> AsyncIterator[Issue]:
-        params = {"labels": labels} if labels else {}
+    async def issues(self, since: datetime | None = None) -> AsyncIterator[Issue]:
+        params = {"since": f"{since.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"} if since else {}
         async for issue in self.pages(
             f"{self._base}/issues", "list issues", Issue, state="all", **params
         ):
