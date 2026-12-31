@@ -196,20 +196,24 @@ class RepoClient(_Client):
 
     async def _bounded(self, url: str, action: str, max_bytes: int) -> bytes:
         """Stops as soon as the limit is passed, whatever size GitHub announced."""
+        data = bytearray()
         try:
-            answer = await self._github.arequest("GET", url, stream=True)
-            raw = answer.raw_response
-            data = bytearray()
-            try:
-                async for chunk in raw.aiter_bytes():
-                    data += chunk
-                    if len(data) > max_bytes:
-                        raise GitHubError(f"Refused to {action}: more than {max_bytes} bytes.")
-            finally:
-                await raw.aclose()
+            # Without this, githubkit closes the connection before the body is read.
+            async with self._github:
+                raw = (await self._github.arequest("GET", url, stream=True)).raw_response
+                try:
+                    async for chunk in raw.aiter_bytes():
+                        data += chunk
+                        if len(data) > max_bytes:
+                            raise GitHubError(f"Refused to {action}: more than {max_bytes} bytes.")
+                finally:
+                    await raw.aclose()
         except GitHubException as e:
             raise _translated(e, action) from e
         except httpx.HTTPError as e:
+            logger.warning(
+                "github.download.failed", extra={"action": action, "error": type(e).__name__}
+            )
             raise GitHubError(f"GitHub could not {action}.") from e
         return bytes(data)
 

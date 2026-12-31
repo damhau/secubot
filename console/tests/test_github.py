@@ -1,14 +1,18 @@
 import logging
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 import pytest
+from githubkit import GitHub
 
 from secubot_console.github.client import (
     GitHubBusyError,
     GitHubError,
     NoAccessError,
     NotConfiguredError,
+    RepoClient,
 )
 from secubot_console.github.schemas import Artifact
 
@@ -81,6 +85,40 @@ async def test_downloads_stop_at_the_limit(fake_github, github):
     assert len(await client.download(lying, 5000)) == 5000
     with pytest.raises(GitHubError):
         await client.download(lying, 4999)
+
+
+async def test_a_download_is_read_to_its_end_from_where_github_redirects():
+    """Over real connections: a fake transport doesn't notice that one was closed too early."""
+    content = b"x" * 3_000_000
+    seen: dict[str, str | None] = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen[self.path] = self.headers.get("authorization")
+            if self.path.startswith("/repos/"):
+                self.send_response(302)
+                self.send_header("location", f"http://localhost:{self.server.server_port}/file")
+                self.send_header("content-length", "0")
+                self.end_headers()
+            else:
+                self.send_response(200)
+                self.send_header("content-length", str(len(content)))
+                self.end_headers()
+                self.wfile.write(content)
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}/"
+        client = RepoClient(
+            GitHub("secret", base_url=url, http_cache=False, trust_env=False), "octo/app"
+        )
+        for _ in range(2):
+            assert await client.tarball("main", len(content)) == content
+        server.shutdown()
+    assert seen == {"/repos/octo/app/tarball/main": "token secret", "/file": None}
 
 
 async def test_the_runner_app_can_only_reach_the_runner_repository(fake_github, github):
