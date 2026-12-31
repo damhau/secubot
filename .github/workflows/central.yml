@@ -34,7 +34,7 @@ on:
       secubot-ref:
         description: Ref of the central repository to run. Stamped by scripts/release.sh.
         type: string
-        default: "v1.3.2"
+        default: "v1.3.3"
       egress-policy:
         description: harden-runner egress policy, `audit` or `block`
         type: string
