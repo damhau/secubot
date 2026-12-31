@@ -59,6 +59,7 @@ def test_config_is_off_by_default_and_checks_the_scope():
         (ON, _meta(3, effort="high"), "scan"),
         (ON, _meta(3, scope=["api"]), "scan"),
         (ON, _meta(3, status="failed", scanned_at=None), "reuse"),
+        (ON, _meta(0, status="failed", scanned_at=None, spent=False), "scan"),
         (ClaudeSecurityConfig(enabled=True, every_days=1), _meta(1), "scan"),
     ],
 )
@@ -248,6 +249,7 @@ def test_a_report_already_in_the_repository_is_not_this_scans(project, tmp_path)
         session=nothing,
     )
     assert meta.status == "failed" and "Workflow tool" in meta.error
+    assert not meta.spent
 
 
 def test_timeout_is_a_failed_attempt(project, tmp_path):
@@ -258,6 +260,7 @@ def test_timeout_is_a_failed_attempt(project, tmp_path):
         ON, project, _plugin(tmp_path), tmp_path / "cs", run_id="1", now=NOW, session=hangs
     )
     assert meta.status == "failed" and "timed out after 180 minutes" in meta.error
+    assert meta.spent
 
 
 def test_a_session_error_is_a_failed_attempt(project, tmp_path):
@@ -269,6 +272,12 @@ def test_a_session_error_is_a_failed_attempt(project, tmp_path):
     )
     assert meta.status == "failed" and "RuntimeError: Claude Code not found" in meta.error
     assert cs.read_meta(tmp_path / "cs") == meta
+
+
+def test_why_the_command_did_not_start():
+    said = "<local-command-stderr>[Error]\nSandbox failed\n to start</local-command-stderr>"
+    assert cs.command_error(said) == "[Error] Sandbox failed to start"
+    assert cs.command_error("scan the repository") == ""
 
 
 def test_a_report_with_the_api_key_is_discarded(project, tmp_path, monkeypatch):
@@ -419,6 +428,7 @@ def test_build_options(tmp_path):
     gate = _gate(tmp_path)
     opts = cs.build_options(ON, gate.root, gate.plugin_root, gate)
     assert opts.plugins == [{"type": "local", "path": str(gate.plugin_root)}]
+    assert not opts.add_dirs
     assert opts.setting_sources == [] and opts.mcp_servers == {} and opts.strict_mcp_config
     assert opts.sandbox["enabled"] and not opts.sandbox["allowUnsandboxedCommands"]
     assert opts.sandbox["network"] == {"allowedDomains": []}

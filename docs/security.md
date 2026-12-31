@@ -127,7 +127,7 @@ controls:
 | `disallowed_tools` | WebFetch, WebSearch, AskUserQuestion, NotebookEdit, SlashCommand |
 | Sandboxed Bash | `allowUnsandboxedCommands: false`, no network domains, writes confined to the checkout, and the env scrub, so commands don't inherit the API key |
 | PreToolUse **gate** (`ScanGate` in `gate.py`) | decides every call, the plugin's workflow agents' included. Reads: the checkout outside `.git/`, the plugin, Claude Code's temporary directory. Writes: only inside `CLAUDE-SECURITY-<timestamp>/`. Only the plugin's `claude-security:scan` workflow, its subagents and its skills; any other tool is denied. Denied calls are printed in the job log |
-| `max_budget_usd`, `timeout_minutes`, job `timeout-minutes` | bound one scan. A failed scan waits `every_days` before the next attempt |
+| `max_budget_usd`, `timeout_minutes`, job `timeout-minutes` | bound one scan. A failed scan that cost anything waits `every_days` before the next attempt |
 | Result checks | the previous result is taken only from this caller workflow, on this branch, in this repository. Only `meta.json`, the SARIF and the report are extracted from it. A report that contains the API key is discarded |
 
 The findings are data. Triage re-checks each one in its own hardened session before

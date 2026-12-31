@@ -29,3 +29,35 @@ jobs:
       - run: uv run pytest
       - name: Shell scripts
         run: bash -n scripts/*.sh
+
+  claude-security:
+    # Only a hosted runner has the sandbox a session starts in. The key is refused, so it's free.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: secubot
+          persist-credentials: false
+      - uses: ./secubot/.github/actions/setup-secubot
+        with:
+          agent: "true"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anthropics/claude-plugins-official
+          ref: ca08d5e47d6402db586d37780c559a0c4c7ded9a
+          path: claude-plugins
+          sparse-checkout: plugins/claude-security
+          persist-credentials: false
+      - name: A Claude Security session starts
+        env:
+          ANTHROPIC_API_KEY: not-a-key
+        run: |
+          git init -q target
+          printf 'scanners:\n  claude_security:\n    enabled: true\n' > target/.secfix.yml
+          secubot claude-security-scan --repo target --dir result \
+            --plugin-dir claude-plugins/plugins/claude-security || true
+          jq -e '.error | test("api key"; "i")' result/meta.json

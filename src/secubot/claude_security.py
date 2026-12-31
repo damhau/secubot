@@ -16,6 +16,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -74,6 +75,8 @@ class ScanMeta(BaseModel):
     verification: str = ""
     findings: int = 0
     cost_usd: float = 0.0
+    spent: bool = True
+    """False when the attempt ended before it cost anything, so the next run tries again."""
 
 
 def artifact_name(instance: str) -> str:
@@ -96,6 +99,8 @@ def decide(cfg: ClaudeSecurityConfig, previous: ScanMeta | None, now: dt.datetim
     if not cfg.enabled:
         return "off"
     if previous is None or (previous.effort, previous.scope) != (cfg.effort, cfg.scope):
+        return "scan"
+    if previous.status == "failed" and not previous.spent:
         return "scan"
     # Calendar days, so a daily run a few minutes earlier than last week's still scans.
     if (now.date() - previous.attempted_at.date()).days >= cfg.every_days:
@@ -247,8 +252,9 @@ def build_options(cfg: ClaudeSecurityConfig, root: Path, plugin_root: Path, gate
         setting_sources=[],
         strict_mcp_config=True,
         mcp_servers={},
+        # Not in add_dirs too: the sandbox mounts a plugin read-only, and then fails to put
+        # its placeholders for protected files in an added directory.
         plugins=[{"type": "local", "path": str(plugin_root)}],
-        add_dirs=[str(plugin_root)],
         sandbox={
             "enabled": True,
             "autoAllowBashIfSandboxed": True,
@@ -263,10 +269,25 @@ def build_options(cfg: ClaudeSecurityConfig, root: Path, plugin_root: Path, gate
     )
 
 
+def command_error(content: Any) -> str:
+    """Why Claude Code couldn't start the plugin's command; the session then ends as a success."""
+    found = re.search(
+        r"<local-command-stderr>(.*?)</local-command-stderr>", str(content), re.DOTALL
+    )
+    return " ".join(found[1].split())[:500] if found else ""
+
+
 async def run_session(options, prompt: str) -> TurnResult:
-    from claude_agent_sdk import AssistantMessage, ClaudeSDKClient, ResultMessage, TextBlock
+    from claude_agent_sdk import (
+        AssistantMessage,
+        ClaudeSDKClient,
+        ResultMessage,
+        TextBlock,
+        UserMessage,
+    )
 
     result = TurnResult()
+    refused = ""
     async with ClaudeSDKClient(options=options) as client:
         await client.query(prompt)
         async for message in client.receive_response():
@@ -274,14 +295,20 @@ async def run_session(options, prompt: str) -> TurnResult:
                 for block in message.content:
                     if isinstance(block, TextBlock) and block.text.strip():
                         print(block.text.strip(), file=sys.stderr, flush=True)
+            elif isinstance(message, UserMessage):
+                refused = refused or command_error(message.content)
             elif isinstance(message, ResultMessage):
                 result.is_error = bool(message.is_error)
+                # An API error, such as a refused key, comes as the text of a "success".
+                failed = message.is_error and message.subtype != "success"
                 result.error = "; ".join(message.errors or []) or (
-                    message.subtype if message.is_error else ""
+                    message.subtype if failed else ""
                 )
                 result.cost_usd = float(message.total_cost_usd or 0.0)
                 result.num_turns = int(message.num_turns or 0)
                 result.text = message.result or ""
+    if refused and not result.num_turns:
+        result.is_error, result.error = True, refused
     return result
 
 
@@ -343,8 +370,8 @@ def scan(
 ) -> ScanMeta:
     """Run the plugin's scan and keep its SARIF and report in `directory`.
 
-    A failed scan keeps the previous result, records the attempt, and so waits
-    `every_days` before the next attempt instead of spending the budget again every day.
+    A failed scan keeps the previous result, records the attempt, and, if it cost anything,
+    waits `every_days` before the next one instead of spending the budget again every day.
     """
     previous = read_meta(directory)
     meta = ScanMeta(
@@ -375,6 +402,7 @@ def scan(
                 cfg.timeout_minutes,
             )
         )
+        meta.spent = result.cost_usd > 0
     except TimeoutError:
         result = TurnResult(is_error=True, error=f"timed out after {cfg.timeout_minutes} minutes")
     except Exception as exc:  # noqa: BLE001 - any failure is recorded as a failed attempt

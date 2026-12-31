@@ -84,7 +84,7 @@ A scan costs far more than a run of the other scanners, so it runs every
    dry runs count too.
 
 A failed attempt keeps the previous result and still counts as an attempt, so the next one
-waits `every_days` instead of spending the budget again the next day. The job never fails
+waits `every_days`, if it cost anything, instead of spending the budget again the next day. The job never fails
 the run.
 
 The scan job's `secubot claude-security-collect` step copies the SARIF into
