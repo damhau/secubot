@@ -11,14 +11,27 @@ import { Actions, Check, Field, Problem } from "./layout"
 
 type Detail = Schema["RepositoryDetail"]
 
-const TEXTS = ["commands.setup", "commands.build", "commands.test"]
+const IMAGE = "scanners.trivy_image"
+const TEXTS = [
+  "commands.setup",
+  "commands.build",
+  "commands.test",
+  `${IMAGE}.dockerfile`,
+  `${IMAGE}.context`,
+  `${IMAGE}.target`,
+]
 const NUMBERS = [
   "policy.max_triage",
   "policy.max_prs",
   "scanners.claude_security.every_days",
   "scanners.claude_security.budget_usd",
 ]
-const CHOICES = ["policy.min_severity", "policy.dependencies", "scanners.claude_security.enabled"]
+const CHOICES = [
+  "policy.min_severity",
+  "policy.dependencies",
+  `${IMAGE}.enabled`,
+  "scanners.claude_security.enabled",
+]
 
 export function ConfigDialog({ repository: r, onClose }: { repository: Detail; onClose: () => void }) {
   const [values, setValues] = useState<Record<string, Value>>(() =>
@@ -159,6 +172,26 @@ export function ConfigDialog({ repository: r, onClose }: { repository: Detail; o
             ))}
           </select>
         </Field>
+        <div className="flex flex-col gap-3">
+          <Check
+            label="Build the container image and scan it"
+            checked={values[`${IMAGE}.enabled`] === true}
+            onChange={(e) => set(`${IMAGE}.enabled`, e.target.checked)}
+          />
+          {values[`${IMAGE}.enabled`] === true && (
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field label="Dockerfile" hint="Without this file, no image is scanned.">
+                <input {...text(`${IMAGE}.dockerfile`)} />
+              </Field>
+              <Field label="Build folder" hint="A dot is the whole repository.">
+                <input {...text(`${IMAGE}.context`)} />
+              </Field>
+              <Field label="Stage" hint="Empty builds the last one.">
+                <input {...text(`${IMAGE}.target`)} />
+              </Field>
+            </div>
+          )}
+        </div>
         <div className="flex flex-col gap-3">
           <Check
             label="Claude Security also reads the whole code base"

@@ -59,10 +59,22 @@ def test_central_and_own_runs_do_the_same_work(job):
 
     own = [c for c in commands(OWN) if c != "secubot claude-security-plan --repo"]
     assert commands(CENTRAL) == own
-    assert (
-        steps(CENTRAL, job)[0]["with"]["allowed-endpoints"].split()
-        == steps(OWN, job)[0]["with"]["allowed-endpoints"].split()
+    # A repository with its own workflow lists its registries in `extra-allowed-endpoints`.
+    central = re.sub(
+        r"\$\{\{ needs\.source\.outputs\.image == 'true' && .*?\}\}",
+        "",
+        steps(CENTRAL, job)[0]["with"]["allowed-endpoints"],
     )
+    assert central.split() == steps(OWN, job)[0]["with"]["allowed-endpoints"].split()
+
+
+def test_central_runs_reach_docker_hub_only_to_build_an_image():
+    assert "image" in CENTRAL["jobs"]["source"]["outputs"]
+    for name in CENTRAL["jobs"]:
+        endpoints = steps(CENTRAL, name)[0]["with"]["allowed-endpoints"]
+        guarded = "outputs.image == 'true' && 'registry-1.docker.io:443" in endpoints
+        assert guarded == (name in {"scan", "fix"}), name
+        assert endpoints.count("registry-1.docker.io") == int(guarded), name
 
 
 def test_every_action_is_pinned_and_both_workflows_agree():

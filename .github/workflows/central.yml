@@ -73,6 +73,7 @@ jobs:
       sha: ${{ steps.meta.outputs.sha }}
       claude_security: ${{ steps.plan.outputs.mode }}
       claude_security_minutes: ${{ steps.plan.outputs.timeout_minutes }}
+      image: ${{ steps.detect.outputs.image }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -125,6 +126,13 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.access.outputs.token }}
         run: gh api -X DELETE /installation/token || true
+
+      # An image build needs registries that other scans have no reason to reach.
+      - id: detect
+        name: Check whether a container image is built
+        env:
+          CONFIG: ${{ steps.access.outputs.config || '.secfix.yml' }}
+        run: secubot detect --repo target --config "$CONFIG" --github-output
 
       # The results of all repositories are in this one, so the name says whose it is.
       - id: plan
@@ -247,6 +255,7 @@ jobs:
             go.dev:443 dl.google.com:443
             mirror.gcr.io:443 ghcr.io:443 pkg-containers.githubusercontent.com:443
             semgrep.dev:443
+            ${{ needs.source.outputs.image == 'true' && 'registry-1.docker.io:443 auth.docker.io:443 production.cloudflare.docker.com:443 production.cloudfront.docker.com:443 docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com:443 gcr.io:443 registry.npmjs.org:443 deb.debian.org:80 dl-cdn.alpinelinux.org:443 cdn.alpinelinux.org:443' || '' }}
             ${{ inputs.extra-allowed-endpoints }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -424,6 +433,7 @@ jobs:
             semgrep.dev:443
             registry.npmjs.org:443 registry.yarnpkg.com:443 repo.yarnpkg.com:443 nodejs.org:443
             azure.archive.ubuntu.com:80 archive.ubuntu.com:80 security.ubuntu.com:80
+            ${{ needs.source.outputs.image == 'true' && 'registry-1.docker.io:443 auth.docker.io:443 production.cloudflare.docker.com:443 production.cloudfront.docker.com:443 docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com:443 gcr.io:443 registry.npmjs.org:443 deb.debian.org:80 dl-cdn.alpinelinux.org:443 cdn.alpinelinux.org:443' || '' }}
             ${{ inputs.extra-allowed-endpoints }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

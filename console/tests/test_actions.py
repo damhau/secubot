@@ -226,6 +226,15 @@ def test_settings_go_back_to_the_default():
         change_config("a: [", {"policy.max_prs": 1})
 
 
+def test_the_image_scan_can_be_switched_on():
+    image = "scanners.trivy_image"
+    changes = {f"{image}.enabled": True, f"{image}.dockerfile": "api/Dockerfile"}
+    changed = yaml.safe_load(change_config("version: 1\n", changes))
+    assert changed["scanners"]["trivy_image"] == {"enabled": True, "dockerfile": "api/Dockerfile"}
+    with pytest.raises(ConfigChangeError, match="target"):
+        change_config("version: 1\n", {f"{image}.target": "-x"})
+
+
 async def test_schedule_limit_and_pause(connected, admin):
     changed = await admin.patch(URL, json={"scan_hour": 5, "state": "paused"})
     found = changed.json()

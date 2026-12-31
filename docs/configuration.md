@@ -96,7 +96,7 @@ so.
 | Key | Default | |
 |---|---|---|
 | `trivy` | `true` | trivy fs: dependencies, IaC, secrets |
-| `trivy_image.enabled` | `false` | `docker build` + image scan |
+| `trivy_image.enabled` | `false` | `docker build` + image scan. Scans that the console starts may then also reach Docker Hub, `gcr.io`, npm, and the Debian and Alpine package servers; with your own workflow, list the registries in `extra-allowed-endpoints` |
 | `trivy_image.dockerfile` / `.context` | `Dockerfile` / `.` | |
 | `trivy_image.target` | unset | `docker build --target`: the stage to scan, e.g. the one you deploy when it isn't the last. Unset builds the Dockerfile's last stage. Fix checks rebuild the same stage; findings are anchored on its `FROM` line |
 | `govulncheck` | `true` | Go: vulnerabilities with reachability |
