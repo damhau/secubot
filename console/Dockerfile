@@ -8,7 +8,7 @@ RUN npm run build
 
 FROM ghcr.io/astral-sh/uv:0.12.2 AS uv
 
-FROM python:3.13-slim AS backend
+FROM python:3.15-slim AS backend
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
 WORKDIR /build/console
@@ -19,7 +19,7 @@ COPY src /build/src
 COPY console/src ./src
 RUN uv sync --frozen --no-dev --no-editable
 
-FROM python:3.13-slim
+FROM python:3.15-slim
 COPY --from=backend /opt/venv /opt/venv
 COPY --from=frontend /build/dist /opt/frontend
 ENV PATH=/opt/venv/bin:$PATH \
