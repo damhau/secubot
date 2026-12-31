@@ -3,10 +3,10 @@ import { Link, createFileRoute } from "@tanstack/react-router"
 import { type Schema, api } from "@/api/client"
 import { Button } from "@/components/button"
 import { RepositoryLink } from "@/components/finding-table"
+import { SeverityTag, StatusLabel } from "@/components/labels"
 import { Failed, Loading, Page, Panel, Problem, Section, Table } from "@/components/layout"
 import { Prose } from "@/components/prose"
-import { STATUS } from "@/lib/findings"
-import { capital, count, duration, money, onWhen, when } from "@/lib/format"
+import { count, duration, money, onWhen, when } from "@/lib/format"
 import { shortName } from "@/lib/repositories"
 
 export const Route = createFileRoute("/runs/$id")({ component: RunPage })
@@ -48,26 +48,24 @@ function RunPage() {
     run.finished_at ? `Cost ${money(run.cost_usd)}` : "",
   ].filter(Boolean)
   return (
-    <Page>
-      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
-        <div className="flex max-w-[60rem] flex-col gap-2">
-          <span className="py-1.5">
-            <RepositoryLink fullName={run.repository} />
-          </span>
-          <h1 className="text-[2.1rem]">{headline(run)}</h1>
-          <p className="text-quiet">{facts.join(". ")}.</p>
-        </div>
-        {run.url && (
+    <Page
+      title={headline(run)}
+      crumbs={[
+        <Link key="repositories" to="/">
+          Repositories
+        </Link>,
+        <RepositoryLink key="repository" fullName={run.repository} />,
+      ]}
+      note={`${facts.join(". ")}.`}
+      actions={
+        run.url && (
           <Button asChild>
             <a href={run.url}>See its log on GitHub</a>
           </Button>
-        )}
-      </div>
-      {run.error && (
-        <Panel>
-          <Problem error={new Error(run.error)} />
-        </Panel>
-      )}
+        )
+      }
+    >
+      <Problem error={run.error && new Error(run.error)} />
       {run.has_findings && <Changes run={run} />}
       <Scanners scanners={run.scanners} />
     </Page>
@@ -88,10 +86,12 @@ function Changes({ run }: { run: Run }) {
       <Table>
         <thead>
           <tr>
+            <th scope="col" className="w-24">
+              Severity
+            </th>
             <th scope="col" className="w-[40%]">
               Finding
             </th>
-            <th scope="col">Severity</th>
             <th scope="col">Now</th>
             <th scope="col" className="w-[32%]">
               Why
@@ -101,22 +101,24 @@ function Changes({ run }: { run: Run }) {
         <tbody>
           {run.changes.map((c) => (
             <tr key={c.finding_id}>
+              <td>
+                <SeverityTag severity={c.severity} />
+              </td>
               <th scope="row">
                 <Link
                   to="/findings/$id"
                   params={{ id: String(c.finding_id) }}
-                  className="font-semibold wrap-anywhere"
+                  className="font-medium wrap-anywhere"
                 >
                   {c.title}
                 </Link>
                 <br />
                 <code className="text-quiet">{c.path}</code>
               </th>
-              <td>{capital(c.severity)}</td>
               <td>
-                <strong className={STATUS[c.status].tone}>{STATUS[c.status].label}</strong>
+                <StatusLabel status={c.status} />
               </td>
-              <td className="text-sm">
+              <td className="text-quiet">
                 <Prose text={c.reason} />
               </td>
             </tr>
@@ -134,12 +136,12 @@ function Scanners({ scanners }: { scanners: Record<string, string> }) {
   if (found.length === 0) return null
   return (
     <Section title="Scanners">
-      <Panel className="py-3">
+      <Panel className="py-2">
         <ul className="grid gap-x-10 sm:grid-cols-2 lg:grid-cols-3">
           {found.map(([name, result]) => (
-            <li key={name} className="flex justify-between gap-4 py-2">
+            <li key={name} className="flex justify-between gap-4 py-1.5">
               {name}
-              <span className={result === "failed" ? "font-semibold text-attention" : "text-quiet"}>
+              <span className={result === "failed" ? "font-medium text-attention-ink" : "text-quiet"}>
                 {RESULTS[result] ?? result}
               </span>
             </li>

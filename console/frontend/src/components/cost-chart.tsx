@@ -3,7 +3,7 @@ import { useState } from "react"
 import { type Series, ticks } from "@/lib/cost"
 import { money, weekText } from "@/lib/format"
 
-const HEIGHT = 240
+const HEIGHT = 200
 
 export function CostChart({ weeks, series }: { weeks: string[]; series: Series[] }) {
   const totals = weeks.map((_, w) => series.reduce((sum, s) => sum + (s.weeks[w] ?? 0), 0))
@@ -17,11 +17,11 @@ export function CostChart({ weeks, series }: { weeks: string[]; series: Series[]
   }
   return (
     <div className="flex flex-col gap-4">
-      <p aria-live="polite" className="min-h-6">
+      <p aria-live="polite" className="min-h-5 text-quiet">
         {describe(at)}
       </p>
       <div className="flex pt-3">
-        <div aria-hidden className="relative w-12 shrink-0 text-sm text-quiet" style={{ height: HEIGHT }}>
+        <div aria-hidden className="relative w-12 shrink-0 text-xs text-quiet" style={{ height: HEIGHT }}>
           {steps.map((s) => (
             <span
               key={s}
@@ -47,7 +47,7 @@ export function CostChart({ weeks, series }: { weeks: string[]; series: Series[]
                 key={week}
                 type="button"
                 aria-label={describe(w)}
-                className={`flex min-w-0 flex-1 flex-col items-center rounded-t-md ${w === at ? "bg-ground/80" : ""}`}
+                className={`flex min-w-0 flex-1 flex-col items-center rounded-t-md ${w === at ? "bg-ground" : ""}`}
                 onMouseEnter={() => setAt(w)}
                 onFocus={() => setAt(w)}
                 onClick={() => setAt(w)}
@@ -67,7 +67,7 @@ export function CostChart({ weeks, series }: { weeks: string[]; series: Series[]
                   </span>
                 </span>
                 <span
-                  className={`pt-1.5 text-xs whitespace-nowrap text-quiet sm:text-sm ${w % 2 !== (weeks.length - 1) % 2 ? "max-md:invisible" : ""}`}
+                  className={`pt-1.5 text-xs whitespace-nowrap text-quiet ${w % 2 !== (weeks.length - 1) % 2 ? "max-md:invisible" : ""}`}
                 >
                   {weekText(week)}
                 </span>

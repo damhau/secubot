@@ -6,12 +6,13 @@ import { type Schema, api } from "@/api/client"
 import { Button } from "@/components/button"
 import { ConfigDialog } from "@/components/config-dialog"
 import { FindingTable } from "@/components/finding-table"
-import { Failed, Loading, Page, Panel, Problem, Section, Table } from "@/components/layout"
+import { Failed, Figures, Loading, Page, Panel, Problem, Section, Table } from "@/components/layout"
 import { ModePanel, RunPanel } from "@/components/mode-panel"
 import { ScheduleDialog } from "@/components/schedule-dialog"
 import { useCanChange } from "@/hooks/use-session"
 import { configRows, setIn } from "@/lib/config"
-import { capital, count, duration, localTime, money, onWhen, when } from "@/lib/format"
+import { openCount } from "@/lib/findings"
+import { capital, count, duration, localTime, money, when } from "@/lib/format"
 import { shortName } from "@/lib/repositories"
 
 export const Route = createFileRoute("/repositories/$owner/$name")({ component: RepositoryPage })
@@ -29,17 +30,47 @@ function RepositoryPage() {
   )
   if (found.isPending) return <Loading what={path.name} />
   if (found.error) return <Failed error={found.error} title={`${path.name} can’t be shown`} />
-  const r = found.data
+  return <Repository repository={found.data} />
+}
+
+function Repository({ repository: r }: { repository: Schema["RepositoryDetail"] }) {
+  const path = Route.useParams()
+  const canChange = useCanChange()
+  const queries = useQueryClient()
+  const scan = api.useMutation("post", `${ROOT}/scans`, { onSuccess: () => queries.invalidateQueries() })
   return (
-    <Page>
-      <Top repository={r} />
+    <Page
+      title={path.name}
+      crumbs={[
+        <Link key="repositories" to="/">
+          Repositories
+        </Link>,
+        path.owner,
+      ]}
+      note={`${r.private ? "Private" : "Public"} repository${r.language ? `, mostly ${r.language}` : ""}`}
+      actions={
+        <>
+          <Button asChild>
+            <a href={r.url}>Open on GitHub</a>
+          </Button>
+          {canChange && r.origin === "central" && r.state === "active" && (
+            <Button
+              disabled={scan.isPending || isActive(r.last_run)}
+              onClick={() => scan.mutate({ params: { path } })}
+            >
+              Scan now
+            </Button>
+          )}
+        </>
+      }
+    >
+      <Problem error={scan.error} />
       {r.sync_error && (
-        <Panel>
-          <Problem error={new Error(r.sync_error)} title={`The console can’t read ${path.name}`} />
-        </Panel>
+        <Problem error={new Error(r.sync_error)} title={`The console can’t read ${path.name}`} />
       )}
       <RunPanel run={r.last_run} />
       <ModePanel repository={r} />
+      <Numbers repository={r} />
       <Findings repository={r} />
       <Configuration repository={r} />
       <Scans repository={r} />
@@ -47,39 +78,40 @@ function RepositoryPage() {
   )
 }
 
-function Top({ repository: r }: { repository: Schema["RepositoryDetail"] }) {
-  const path = Route.useParams()
-  const canChange = useCanChange()
-  const queries = useQueryClient()
-  const scan = api.useMutation("post", `${ROOT}/scans`, { onSuccess: () => queries.invalidateQueries() })
+function Numbers({ repository: r }: { repository: Schema["RepositoryDetail"] }) {
+  const c = r.important
+  const open = openCount(c)
+  const run = r.last_run
   return (
-    <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <Link to="/" className="py-1.5">
-          All repositories
-        </Link>
-        <h1 className="wrap-anywhere">{shortName(r.full_name)}</h1>
-        <p className="text-quiet">
-          {r.private ? "Private" : "Public"} repository of {path.owner}.
-          {r.language && ` Mostly ${r.language}.`}
-          {r.last_run && !isActive(r.last_run) && ` Last scanned ${onWhen(r.last_run.created_at)}.`}
-        </p>
-        <Problem error={scan.error} />
-      </div>
-      <div className="flex flex-wrap gap-3">
-        {canChange && r.origin === "central" && r.state === "active" && (
-          <Button
-            disabled={scan.isPending || isActive(r.last_run)}
-            onClick={() => scan.mutate({ params: { path } })}
-          >
-            Scan now
-          </Button>
-        )}
-        <Button asChild>
-          <a href={r.url}>Open on GitHub</a>
-        </Button>
-      </div>
-    </div>
+    <Figures
+      items={[
+        {
+          label: "Open, critical and high",
+          value: open,
+          note: `of ${open + c.waiting + c.dismissed + c.fixed} found`,
+        },
+        {
+          label: "Confirmed",
+          value: c.confirmed,
+          note: c.proposed ? `${count(c.proposed, "other")} with a fix proposed` : "No fix is proposed",
+        },
+        {
+          label: "Last scan",
+          value: run ? capital(when(run.created_at)) : "None yet",
+          note: run && (
+            <>
+              {RUN_STATUS[run.status]}
+              {run.started_at && run.finished_at && ` after ${duration(run.started_at, run.finished_at)}`}
+            </>
+          ),
+        },
+        {
+          label: "Cost this month",
+          value: money(r.month_cost_usd),
+          note: r.monthly_limit_usd === null ? "No monthly limit" : `of at most ${money(r.monthly_limit_usd)}`,
+        },
+      ]}
+    />
   )
 }
 
@@ -105,7 +137,7 @@ function Findings({ repository: r }: { repository: Schema["RepositoryDetail"] })
       aside={
         <Button asChild>
           <Link to="/findings" search={{ repository: r.full_name, severity: others > 0 ? "all" : undefined }}>
-            See all its findings
+            All its findings
           </Link>
         </Button>
       }
@@ -148,7 +180,7 @@ function Configuration({ repository: r }: { repository: Schema["RepositoryDetail
       }
       aside={
         canChange && (
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-2">
             <Button onClick={() => setOpen("schedule")}>Schedule and limits</Button>
             <Button onClick={() => setOpen("config")}>Edit configuration</Button>
           </div>
@@ -156,14 +188,12 @@ function Configuration({ repository: r }: { repository: Schema["RepositoryDetail
       }
     >
       {r.config_error && (
-        <Panel>
-          <Problem
-            error={new Error(r.config_error)}
-            title=".secfix.yml has a mistake, so scans fail until it’s repaired"
-          />
-        </Panel>
+        <Problem
+          error={new Error(r.config_error)}
+          title=".secfix.yml has a mistake, so scans fail until it’s repaired"
+        />
       )}
-      <Table className="min-w-[46rem]">
+      <Table className="min-w-[40rem]">
         <thead>
           <tr>
             <th scope="col" className="w-[24%]">
@@ -177,7 +207,7 @@ function Configuration({ repository: r }: { repository: Schema["RepositoryDetail
         </thead>
         <tbody>
           <tr>
-            <th scope="row">Schedule</th>
+            <th scope="row" className="text-quiet">Schedule</th>
             <td>
               {r.origin === "own"
                 ? "Set by its own workflow"
@@ -189,7 +219,7 @@ function Configuration({ repository: r }: { repository: Schema["RepositoryDetail
           </tr>
           {r.origin === "central" && (
             <tr>
-              <th scope="row">Monthly limit</th>
+              <th scope="row" className="text-quiet">Monthly limit</th>
               <td>
                 {r.monthly_limit_usd === null ? "None" : money(r.monthly_limit_usd)}, {money(r.month_cost_usd)}{" "}
                 used this month
@@ -199,7 +229,7 @@ function Configuration({ repository: r }: { repository: Schema["RepositoryDetail
           )}
           {configRows(r.config).map((row) => (
             <tr key={row.name}>
-              <th scope="row">{row.name}</th>
+              <th scope="row" className="text-quiet">{row.name}</th>
               <td>{row.code ? <code>{row.value}</code> : row.value}</td>
               <td>{setIn(r.config, row.paths)}</td>
             </tr>
@@ -226,7 +256,7 @@ function Scans({ repository: r }: { repository: Schema["RepositoryDetail"] }) {
   if (!found.data || found.data.total === 0) return null
   return (
     <Section title="Scans">
-      <Table className="min-w-[46rem]">
+      <Table className="min-w-[40rem]">
         <thead>
           <tr>
             <th scope="col">Started</th>
@@ -247,7 +277,7 @@ function Scans({ repository: r }: { repository: Schema["RepositoryDetail"] }) {
                 </Link>
                 {run.instance && <span className="text-quiet"> ({run.instance.replace(/^-/, "")})</span>}
               </th>
-              <td className={run.status === "failed" ? "font-semibold text-attention" : ""}>
+              <td className={run.status === "failed" ? "font-medium text-attention-ink" : ""}>
                 {RUN_STATUS[run.status]}
               </td>
               <td>{run.dry_run === null ? "Not recorded" : run.dry_run ? "Dry run" : "Live"}</td>

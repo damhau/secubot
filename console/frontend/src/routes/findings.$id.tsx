@@ -6,6 +6,7 @@ import { type Schema, api } from "@/api/client"
 import { Button } from "@/components/button"
 import { DismissDialog } from "@/components/dismiss-dialog"
 import { RepositoryLink } from "@/components/finding-table"
+import { SeverityTag, StatusLabel } from "@/components/labels"
 import { Failed, Loading, Page, Panel, Problem } from "@/components/layout"
 import { Prose } from "@/components/prose"
 import { useCanChange } from "@/hooks/use-session"
@@ -28,25 +29,28 @@ function FindingPage() {
   if (found.isPending) return <Loading what="the finding" />
   if (found.error) return <Failed error={found.error} title="This finding can’t be shown" />
   const f = found.data
-  const status = STATUS[f.status]
   return (
-    <Page>
-      <div className="flex flex-col gap-2">
-        <Link to="/findings" search={{ repository: f.repository }} className="self-start py-1.5">
-          All findings of this repository
-        </Link>
-        <h1 className="text-[2.1rem] wrap-anywhere">{f.title}</h1>
-        <p className="text-lg">
-          <strong className={status.tone}>{status.label}</strong>. {capital(f.severity)} severity, in{" "}
-          <RepositoryLink fullName={f.repository} />.
-        </p>
-      </div>
-      <div className="flex flex-wrap items-start gap-8">
-        <div className="flex min-w-0 flex-[999_1_34rem] flex-col gap-6">
+    <Page
+      title={f.title}
+      crumbs={[
+        <RepositoryLink key="repository" fullName={f.repository} />,
+        <Link key="findings" to="/findings" search={{ repository: f.repository }}>
+          Findings
+        </Link>,
+      ]}
+      note={
+        <span className="flex items-center gap-3 pt-1 text-ink">
+          <SeverityTag severity={f.severity} />
+          <StatusLabel status={f.status} />
+        </span>
+      }
+    >
+      <div className="flex flex-wrap items-start gap-6">
+        <div className="flex min-w-0 flex-[999_1_32rem] flex-col gap-6">
           <Conclusion finding={f} />
           <History events={f.events} />
         </div>
-        <Panel className="flex-[1_1_18rem]">
+        <Panel className="flex-[1_1_16rem]">
           <Facts finding={f} />
         </Panel>
       </div>
@@ -65,15 +69,15 @@ function Conclusion({ finding: f }: { finding: Detail }) {
   const open = f.item_state === "open"
   const next = nextStep(f)
   return (
-    <Panel className="flex flex-col gap-5">
-      {f.reason && !j?.reasoning.startsWith(f.reason) && <Prose text={f.reason} className="text-lg" />}
+    <Panel className="flex flex-col gap-4">
+      {f.reason && !j?.reasoning.startsWith(f.reason) && <Prose text={f.reason} />}
       {next !== f.reason && (
         <p>
           <strong>What’s next:</strong> {next}
         </p>
       )}
       <Problem error={reopen.error} />
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-2 empty:hidden">
         {f.item_url && (
           <Button asChild look={open ? "primary" : "outline"}>
             <a href={f.item_url}>
@@ -92,7 +96,7 @@ function Conclusion({ finding: f }: { finding: Detail }) {
         )}
       </div>
       {j && (
-        <div className="flex flex-col gap-4 border-t pt-5">
+        <div className="flex flex-col gap-3 border-t pt-4">
           <h2>What Claude found</h2>
           <Prose text={j.reasoning} />
           {j.evidence.length > 0 && (
@@ -113,13 +117,13 @@ function Conclusion({ finding: f }: { finding: Detail }) {
           )}
           {j.fix_strategy && (
             <div>
-              <h3 className="font-semibold">How to fix it</h3>
+              <h3>How to fix it</h3>
               <Prose text={j.fix_strategy} />
             </div>
           )}
           {j.challenge && (
             <div>
-              <h3 className="font-semibold">
+              <h3>
                 {j.challenge_holds ? "A second look disagreed" : "A second look agreed"}
               </h3>
               <Prose text={j.challenge} />
@@ -141,12 +145,12 @@ function Conclusion({ finding: f }: { finding: Detail }) {
 
 function History({ events }: { events: Detail["events"] }) {
   return (
-    <Panel className="flex flex-col gap-3">
+    <Panel className="flex flex-col gap-1">
       <h2>History</h2>
       <ol className="flex flex-col">
         {events.map((e, i) => (
-          <li key={i} className="flex flex-wrap gap-x-5 gap-y-1 border-t py-3 first:border-t-0">
-            <span className="w-44 text-quiet">{capital(when(e.at))}</span>
+          <li key={i} className="flex flex-wrap gap-x-5 gap-y-1 border-t py-2.5 first:border-t-0">
+            <span className="w-40 text-quiet">{capital(when(e.at))}</span>
             <span className="flex-[1_1_20rem]">
               <strong>{STATUS[e.status].label}</strong>
               {e.actor && ` by ${e.actor}`}
@@ -189,12 +193,12 @@ function Facts({ finding: f }: { finding: Detail }) {
     ["Last seen", capital(when(f.last_seen_at))],
   ]
   return (
-    <dl className="flex flex-col gap-3.5">
+    <dl className="flex flex-col gap-3">
       {rows
         .filter(([, value]) => value)
         .map(([name, value]) => (
           <div key={name}>
-            <dt className="text-sm font-semibold text-quiet">{name}</dt>
+            <dt className="text-xs text-quiet">{name}</dt>
             <dd className="wrap-anywhere">{value}</dd>
           </div>
         ))}

@@ -3,10 +3,11 @@ import { useState } from "react"
 
 import type { Schema } from "@/api/client"
 import { useCanChange } from "@/hooks/use-session"
-import { OPEN, STATUS, nextStep } from "@/lib/findings"
-import { capital, count } from "@/lib/format"
+import { OPEN, nextStep } from "@/lib/findings"
+import { count } from "@/lib/format"
 import { shortName } from "@/lib/repositories"
 import { DismissDialog } from "./dismiss-dialog"
+import { SeverityTag, StatusLabel } from "./labels"
 import { Table } from "./layout"
 import { Prose } from "./prose"
 
@@ -15,8 +16,8 @@ type Group = Schema["FindingGroup"]
 function Places({ group }: { group: Group }) {
   const hidden = group.count - group.members.length
   return (
-    <details className="text-sm">
-      <summary className="py-1 text-petrol">{count(group.count, "place")}</summary>
+    <details>
+      <summary className="py-0.5 text-xs text-petrol">{count(group.count, "place")}</summary>
       <ul className="flex flex-col gap-1 py-1">
         {group.members.map((m) => (
           <li key={m.id}>
@@ -39,31 +40,35 @@ export function FindingTable({ groups, repository = true }: { groups: Group[]; r
       <Table>
         <thead>
           <tr>
+            <th scope="col" className="w-24">
+              Severity
+            </th>
             <th scope="col" className="w-[42%]">
               Finding
             </th>
-            <th scope="col">Severity</th>
             {repository && <th scope="col">Repository</th>}
             <th scope="col">Status</th>
             <th scope="col" className="w-[24%]">
-              What’s next
+              Next step
             </th>
           </tr>
         </thead>
         <tbody>
           {groups.map((g) => {
             const first = g.members[0]
-            const status = STATUS[g.status]
             const single = g.count === 1 && first
             return (
               <tr key={`${g.repository} ${g.title} ${g.severity} ${g.status} ${g.kind}`}>
+                <td>
+                  <SeverityTag severity={g.severity} />
+                </td>
                 <th scope="row">
                   {single ? (
                     <>
                       <Link
                         to="/findings/$id"
                         params={{ id: String(first.id) }}
-                        className="font-semibold wrap-anywhere"
+                        className="font-medium wrap-anywhere"
                       >
                         {g.title}
                       </Link>
@@ -72,21 +77,20 @@ export function FindingTable({ groups, repository = true }: { groups: Group[]; r
                     </>
                   ) : (
                     <>
-                      <strong className="wrap-anywhere">{g.title}</strong>
+                      <span className="font-medium wrap-anywhere">{g.title}</span>
                       <Places group={g} />
                     </>
                   )}
                 </th>
-                <td>{capital(g.severity)}</td>
                 {repository && (
                   <td>
                     <RepositoryLink fullName={g.repository} />
                   </td>
                 )}
                 <td>
-                  <strong className={status.tone}>{status.label}</strong>
+                  <StatusLabel status={g.status} />
                 </td>
-                <td className="text-sm">
+                <td className="text-quiet">
                   <Prose text={nextStep(g)} className="line-clamp-3" />
                   {g.item_url && (
                     <a href={g.item_url}>
@@ -94,7 +98,7 @@ export function FindingTable({ groups, repository = true }: { groups: Group[]; r
                     </a>
                   )}
                   {canChange && OPEN.includes(g.status) && !g.item_url && (
-                    <button type="button" className="py-1 text-petrol underline" onClick={() => setChosen(g)}>
+                    <button type="button" className="py-0.5 text-petrol hover:underline" onClick={() => setChosen(g)}>
                       {g.count > 1 ? `Dismiss all ${g.members.length}` : "Dismiss"}
                     </button>
                   )}

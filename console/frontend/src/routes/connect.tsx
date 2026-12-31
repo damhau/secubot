@@ -4,14 +4,15 @@ import { useState } from "react"
 
 import { type Schema, api } from "@/api/client"
 import { Button } from "@/components/button"
-import { Check, Field, Page, Panel, Problem } from "@/components/layout"
+import { Actions, Check, Field, Page, Panel, Problem } from "@/components/layout"
 import { useCanChange } from "@/hooks/use-session"
+import { cn } from "@/lib/cn"
 import { list } from "@/lib/format"
 import { ownerOf, shortName } from "@/lib/repositories"
 
 export const Route = createFileRoute("/connect")({ component: Connect })
 
-const STEPS = ["Choose the repository", "Check the setup", "Dry run"]
+const STEPS = ["Repository", "Setup", "Dry run"]
 
 function Connect() {
   const canChange = useCanChange()
@@ -19,24 +20,40 @@ function Connect() {
   const [step, setStep] = useState(0)
   if (!canChange) {
     return (
-      <Page>
-        <h1>Only administrators can connect repositories</h1>
-      </Page>
+      <Page title="Only administrators can connect repositories" />
     )
   }
   return (
-    <Page className="flex-row flex-wrap gap-x-16">
-      <div className="flex flex-[1_1_16rem] flex-col gap-6">
-        <h1 className="text-[2.5rem]">Connect a repository</h1>
-        <ol className="flex flex-col gap-3.5">
-          {STEPS.map((name, i) => (
-            <li key={name} aria-current={i === step ? "step" : undefined} className="aria-[current=step]:font-bold">
-              {i + 1}. {name}
-            </li>
-          ))}
-        </ol>
-      </div>
-      <Panel className="min-w-0 flex-[999_1_34rem] p-6 sm:p-8">
+    <Page
+      title="Connect a repository"
+      note="It starts with a dry run, which opens nothing on GitHub"
+      crumbs={[
+        <Link key="repositories" to="/">
+          Repositories
+        </Link>,
+        "Connect",
+      ]}
+    >
+      <ol className="flex flex-wrap gap-x-7 gap-y-2 text-sm">
+        {STEPS.map((name, i) => (
+          <li
+            key={name}
+            aria-current={i === step ? "step" : undefined}
+            className="flex items-center gap-2 text-quiet aria-[current=step]:font-semibold aria-[current=step]:text-ink"
+          >
+            <span
+              className={cn(
+                "flex size-5 items-center justify-center rounded-full border text-xs",
+                i <= step ? "border-petrol bg-petrol text-white" : "border-field",
+              )}
+            >
+              {i + 1}
+            </span>
+            {name}
+          </li>
+        ))}
+      </ol>
+      <Panel className="max-w-2xl p-5">
         {step === 0 && (
           <Choose
             chosen={chosen}
@@ -78,14 +95,14 @@ function Choose({
   const free = repositories.filter((r) => !r.connected && r.full_name.toLowerCase().includes(filter.toLowerCase()))
   return (
     <form
-      className="flex flex-col gap-6"
+      className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault()
         onNext()
       }}
     >
       <div>
-        <h2 className="text-[1.6rem]">Which repository?</h2>
+        <h2>Which repository?</h2>
         <p className="text-quiet">These are the repositories the secubot GitHub App can reach.</p>
       </div>
       {repositories.length > 10 && (
@@ -103,21 +120,21 @@ function Choose({
         const connected = repositories.filter((r) => r.connected && ownerOf(r.full_name) === owner)
         return (
           <fieldset key={owner} className="flex flex-col">
-            <legend className="pb-2 font-semibold">{owner}</legend>
-            <div className="max-h-96 overflow-y-auto">
+            <legend className="pb-1.5 text-xs text-quiet">{owner}</legend>
+            <div className="max-h-96 overflow-y-auto rounded-md border">
               {own.map((r) => (
-                <label key={r.full_name} className="flex items-center gap-3.5 border-t px-1 py-3">
+                <label key={r.full_name} className="flex items-center gap-3 border-t px-3 py-2 first:border-t-0 hover:bg-ground">
                   <input
                     type="radio"
                     name="repository"
                     required
-                    className="size-5 accent-petrol"
+                    className="size-4 accent-petrol"
                     checked={chosen === r.full_name}
                     onChange={() => onChoose(r.full_name)}
                   />
                   <span>
-                    <strong>{shortName(r.full_name)}</strong>
-                    <span className="block text-sm text-quiet">
+                    <span className="font-medium">{shortName(r.full_name)}</span>
+                    <span className="block text-xs text-quiet">
                       {r.private ? "Private" : "Public"}
                       {r.language && `, ${r.language}`}
                     </span>
@@ -126,15 +143,15 @@ function Choose({
               ))}
             </div>
             {connected.length > 0 && (
-              <p className="flex flex-wrap justify-between gap-x-4 border-t py-3 text-quiet">
+              <p className="flex flex-wrap justify-between gap-x-4 px-1 pt-2 text-xs text-quiet">
                 <span>{list(connected.map((r) => shortName(r.full_name)))}</span>
-                <span className="text-sm">Already connected</span>
+                <span>Already connected</span>
               </p>
             )}
           </fieldset>
         )
       })}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-lg bg-ground px-5 py-4.5">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md bg-ground px-4 py-3">
         <p className="flex-[1_1_18rem]">
           <strong className="block">Don’t see it, or is it in another organisation?</strong>
           Give the GitHub App access there first, then come back and reload this page.
@@ -145,11 +162,11 @@ function Choose({
           </a>
         </Button>
       </div>
-      <div>
+      <Actions>
         <Button type="submit" look="primary" disabled={!chosen}>
           {chosen ? `Check ${shortName(chosen)}` : "Check the setup"}
         </Button>
-      </div>
+      </Actions>
     </form>
   )
 }
@@ -171,7 +188,7 @@ function Setup({ fullName, onBack, onDone }: StepProps) {
   if (found.isPending) return <p role="status">Looking at the files of {path.name}…</p>
   if (found.error) {
     return (
-      <div className="flex flex-col items-start gap-5">
+      <div className="flex flex-col items-start gap-4">
         <Problem error={found.error} title={`${path.name} can’t be checked`} />
         <Button onClick={onBack}>Back</Button>
       </div>
@@ -195,7 +212,7 @@ function SetupForm({ setup: s, fullName, onBack, onDone }: StepProps & { setup: 
   })
   const own = s.workflow !== null
   const command = (key: "setup" | "build" | "test") => ({
-    className: "field font-mono text-sm",
+    className: "field font-mono",
     value: commands[key] ?? "",
     onChange: (e: { target: { value: string } }) =>
       setCommands((c) => ({ ...c, [key]: e.target.value || null })),
@@ -203,7 +220,7 @@ function SetupForm({ setup: s, fullName, onBack, onDone }: StepProps & { setup: 
   const seen = [...s.projects, ...(s.has_dockerfile ? ["a Dockerfile"] : [])]
   return (
     <form
-      className="flex flex-col gap-6"
+      className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault()
         connect.mutate({
@@ -219,7 +236,7 @@ function SetupForm({ setup: s, fullName, onBack, onDone }: StepProps & { setup: 
       }}
     >
       <div>
-        <h2 className="text-[1.6rem]">Check the setup for {name}</h2>
+        <h2>Check the setup for {name}</h2>
         <p className="text-quiet">
           {seen.length > 0
             ? `Found: ${list(seen)}.`
@@ -227,17 +244,17 @@ function SetupForm({ setup: s, fullName, onBack, onDone }: StepProps & { setup: 
         </p>
       </div>
       {own ? (
-        <p className="rounded-lg bg-ground px-5 py-4.5">
+        <p className="rounded-md bg-ground px-4 py-3">
           <strong className="block">{name} already runs secubot itself</strong>
           Its workflow <code>{s.workflow}</code> keeps doing the scans. This console shows their results.
           To let the console start them instead, remove that file first.
         </p>
       ) : s.has_config ? (
-        <p className="rounded-lg bg-ground px-5 py-4.5">
+        <p className="rounded-md bg-ground px-4 py-3">
           <strong className="block">It has a configuration already</strong>
           Scans use its <code>.secfix.yml</code>.
           {s.config_error && (
-            <span className="block whitespace-pre-line text-attention">It has a mistake: {s.config_error}</span>
+            <span className="block whitespace-pre-line text-attention-ink">It has a mistake: {s.config_error}</span>
           )}
         </p>
       ) : (
@@ -261,7 +278,7 @@ function SetupForm({ setup: s, fullName, onBack, onDone }: StepProps & { setup: 
         </>
       )}
       {!own && (
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2">
           {!s.has_config && (
             <Field label="Fixes per scan, at most">
               <input
@@ -296,12 +313,14 @@ function SetupForm({ setup: s, fullName, onBack, onDone }: StepProps & { setup: 
         />
       )}
       <Problem error={connect.error} />
-      <div className="flex flex-wrap gap-3">
+      <Actions>
+        <Button className="mr-auto" onClick={onBack}>
+          Back
+        </Button>
         <Button type="submit" look="primary" disabled={connect.isPending}>
           {connect.isPending ? "Connecting…" : own ? `Connect ${name}` : "Start the dry run"}
         </Button>
-        <Button onClick={onBack}>Back</Button>
-      </div>
+      </Actions>
     </form>
   )
 }
@@ -323,9 +342,9 @@ function Progress({ fullName, onAnother }: { fullName: string; onAnother: () => 
     failed: "The dry run failed",
   }
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <div aria-live="polite">
-        <h2 className="text-[1.6rem]">{own ? `${path.name} is connected` : run ? texts[run.status] : "Connected"}</h2>
+        <h2>{own ? `${path.name} is connected` : run ? texts[run.status] : "Connected"}</h2>
         <p className="text-quiet">
           {own
             ? "Its past scans appear here in a few minutes."
@@ -334,21 +353,21 @@ function Progress({ fullName, onAnother }: { fullName: string; onAnother: () => 
         <Problem error={run?.status === "failed" && new Error(run.error ?? "GitHub has the details.")} />
       </div>
       {!own && (
-        <ol className="flex list-decimal flex-col gap-2 pl-5">
+        <ol className="flex list-decimal flex-col gap-1 pl-5">
           <li>Scanners read the code and the dependencies</li>
           <li>Claude checks which findings are real</li>
           <li>Claude writes fixes and runs your tests</li>
           <li>You review the result and go live</li>
         </ol>
       )}
-      <div className="flex flex-wrap gap-3">
+      <Actions>
+        <Button onClick={onAnother}>Connect another</Button>
         <Button asChild look="primary">
           <Link to="/repositories/$owner/$name" params={path}>
             Open {path.name}
           </Link>
         </Button>
-        <Button onClick={onAnother}>Connect another</Button>
-      </div>
+      </Actions>
     </div>
   )
 }

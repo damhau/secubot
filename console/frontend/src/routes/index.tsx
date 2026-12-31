@@ -3,15 +3,16 @@ import { Link, createFileRoute } from "@tanstack/react-router"
 import { api } from "@/api/client"
 import { Button } from "@/components/button"
 import { RepositoryLink } from "@/components/finding-table"
-import { Failed, Loading, Page, Panel, Section, Table } from "@/components/layout"
+import { ModeTag } from "@/components/labels"
+import { Failed, Figures, Loading, Page, Panel, Section, Table } from "@/components/layout"
 import { StatusBar, StatusLegend } from "@/components/status-bar"
 import { useCanChange } from "@/hooks/use-session"
+import { openCount } from "@/lib/findings"
 import { capital, count, money, when } from "@/lib/format"
 import {
   type Repository,
   type Todo,
   findingsText,
-  headline,
   ownerOf,
   todos,
 } from "@/lib/repositories"
@@ -23,21 +24,23 @@ function Repositories() {
   const canChange = useCanChange()
   if (found.isPending) return <Loading what="your repositories" />
   if (found.error) return <Failed error={found.error} title="The repositories can’t be shown" />
+  const connect = canChange && (
+    <Button asChild look="primary">
+      <Link to="/connect">Connect repository</Link>
+    </Button>
+  )
+  const page = { title: "Repositories", note: "What secubot scans, and what needs you", actions: connect }
   if (found.data.length === 0) {
     return (
-      <Page>
-        <div className="flex flex-col items-start gap-5">
-          <h1>No repository is connected yet</h1>
-          <p className="max-w-[65ch] text-lg text-quiet">
+      <Page {...page} actions={undefined}>
+        <Panel className="flex flex-col items-center gap-1 px-6 py-12 text-center">
+          <h2>No repository is connected</h2>
+          <p className="mb-3 max-w-[56ch] text-quiet">
             secubot scans a repository every day, lets Claude check what is real, and proposes fixes
             as draft pull requests. It starts with a dry run that opens nothing.
           </p>
-          {canChange && (
-            <Button asChild look="primary">
-              <Link to="/connect">Connect your first repository</Link>
-            </Button>
-          )}
-        </div>
+          {connect}
+        </Panel>
       </Page>
     )
   }
@@ -47,16 +50,10 @@ function Repositories() {
     (a, b) => Number(needed.has(b.full_name)) - Number(needed.has(a.full_name)),
   )
   return (
-    <Page>
-      <div className="flex flex-col gap-2">
-        <h1>{headline(found.data, waiting)}</h1>
-        <p className="max-w-[70ch] text-lg text-quiet">
-          {count(found.data.length, "connected repository", "connected repositories")}. Counts cover
-          critical and high findings.
-        </p>
-      </div>
+    <Page {...page}>
+      <Overview repositories={found.data} />
       {waiting.length > 0 && (
-        <Section title="Waiting for you">
+        <Section title="Needs attention">
           <Panel className="py-0">
             <ul>
               {waiting.map((todo) => (
@@ -67,23 +64,16 @@ function Repositories() {
         </Section>
       )}
       <Section title="All repositories" aside={<StatusLegend />}>
-        <Table stacks className="min-w-[65rem] md:[&_tbody_td]:py-4.5 md:[&_tbody_th]:py-4.5">
+        <Table stacks className="min-w-[56rem]">
           <thead>
             <tr>
-              <th scope="col" className="w-[20%]">
-                Repository
-              </th>
-              <th scope="col" className="w-[14%]">
-                Mode
-              </th>
-              <th scope="col" className="w-[30%]">
-                Critical and high findings
-              </th>
-              <th scope="col" className="w-[20%]">
-                Configuration
-              </th>
-              <th scope="col" className="w-[16%]">
-                Last scan
+              <th scope="col">Repository</th>
+              <th scope="col">Mode</th>
+              <th scope="col">Critical and high findings</th>
+              <th scope="col">Handles</th>
+              <th scope="col">Last scan</th>
+              <th scope="col" className="text-right whitespace-nowrap">
+                This month
               </th>
             </tr>
           </thead>
@@ -93,7 +83,7 @@ function Repositories() {
             ))}
           </tbody>
         </Table>
-        <p className="text-sm text-quiet">
+        <p className="text-xs text-quiet">
           Pull requests and issues stay in each repository. This page only links to them.
         </p>
       </Section>
@@ -101,16 +91,65 @@ function Repositories() {
   )
 }
 
+function Overview({ repositories }: { repositories: Repository[] }) {
+  const cost = api.useQuery("get", "/api/v1/cost", { params: { query: { weeks: 12 } } }).data
+  const sum = (n: (r: Repository) => number) => repositories.reduce((all, r) => all + n(r), 0)
+  const paused = sum((r) => Number(r.state === "paused"))
+  const live = sum((r) => Number(r.state !== "paused" && r.mode === "live"))
+  const dry = repositories.length - paused - live
+  const open = [
+    [sum((r) => r.important.confirmed), "confirmed"],
+    [sum((r) => r.important.proposed), "with a fix"],
+    [sum((r) => r.important.pending), "not analysed"],
+  ] as const
+  const pulls = sum((r) => r.pulls_open)
+  return (
+    <Figures
+      items={[
+        {
+          label: "Repositories",
+          value: repositories.length,
+          note: [live && `${live} live`, dry && `${dry} in dry run`, paused && `${paused} paused`]
+            .filter(Boolean)
+            .join(", "),
+        },
+        {
+          label: "Open, critical and high",
+          value: sum((r) => openCount(r.important)).toLocaleString("en-US"),
+          note:
+            open
+              .filter(([n]) => n > 0)
+              .map(([n, what]) => `${n} ${what}`)
+              .join(", ") || "Nothing is open",
+        },
+        {
+          label: "Fixes to review",
+          value: pulls,
+          note: pulls ? "In draft pull requests on GitHub" : "No draft pull request is open",
+        },
+        {
+          label: "Cost this month",
+          value: cost ? money(cost.month_cost_usd) : "…",
+          note:
+            cost &&
+            (cost.monthly_limit_usd === null
+              ? "No common limit is set"
+              : `of at most ${money(cost.monthly_limit_usd)}`),
+        },
+      ]}
+    />
+  )
+}
+
 function TodoRow({ todo }: { todo: Todo }) {
   const [owner = "", name = ""] = todo.repository.split("/")
-  const look = todo.urgent ? "urgent" : "outline"
   return (
-    <li className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t py-4.5 first:border-t-0">
-      <div className="flex-[1_1_28rem]">
+    <li className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t py-2.5 first:border-t-0">
+      <div className="flex-[1_1_24rem]">
         <strong>{todo.title}</strong>
         <p className="whitespace-pre-line text-quiet">{todo.text}</p>
       </div>
-      <Button asChild look={look}>
+      <Button asChild>
         {todo.to === "github" ? (
           <a href={todo.url}>{todo.action}</a>
         ) : todo.to === "findings" ? (
@@ -132,70 +171,54 @@ function Row({ repository: r }: { repository: Repository }) {
   return (
     <tr>
       <th scope="row">
-        <RepositoryLink fullName={r.full_name} className="text-lg font-semibold wrap-anywhere" />
-        <br />
-        <span className="text-sm text-quiet">
-          {r.private ? "Private" : "Public"}, {ownerOf(r.full_name)}
-          {r.language && `. ${r.language}`}
+        <RepositoryLink fullName={r.full_name} className="font-semibold wrap-anywhere" />
+        <span className="block text-xs whitespace-nowrap text-quiet">
+          {ownerOf(r.full_name)}, {r.private ? "private" : "public"}
+          {r.language && `, ${r.language}`}
         </span>
       </th>
       <td>
-        <Mode repository={r} />
+        <ModeTag repository={r} />
       </td>
       <td>
-        <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-3">
           <StatusBar counts={r.important} />
-          <span className="text-sm">
-            <strong>{text.open}</strong>
-            {text.rest}
+          <span>
+            {text.open}
+            {text.detail && <span className="block text-xs text-quiet">{text.detail}</span>}
           </span>
         </div>
       </td>
-      <td>
+      <td className="max-md:hidden!">
         {r.config_error ? (
-          <strong className="text-attention">Has a mistake</strong>
+          <span className="font-medium text-attention-ink">Configuration has a mistake</span>
         ) : (
           `${capital(r.min_severity)} and above`
         )}
-        <br />
-        <span className="text-sm text-quiet">
-          {r.max_prs === 0 ? "No pull requests" : `Up to ${count(r.max_prs, "pull request")} per scan`}
+        <span className="block text-xs whitespace-nowrap text-quiet">
+          {r.max_prs === 0 ? "No pull requests" : `Up to ${count(r.max_prs, "fix", "fixes")} per scan`}
         </span>
       </td>
-      <td>
+      <td className="whitespace-nowrap">
         <LastScan repository={r} />
       </td>
+      <td className="text-right tabular-nums max-md:hidden!">{money(r.month_cost_usd)}</td>
     </tr>
-  )
-}
-
-function Mode({ repository: r }: { repository: Repository }) {
-  if (r.state === "paused") return <strong className="text-quiet">Paused</strong>
-  const dry = r.mode === "dry_run"
-  return (
-    <>
-      <strong className={dry ? "text-attention" : "text-petrol"}>{dry ? "Dry run" : "Live"}</strong>
-      <br />
-      <span className="text-sm text-quiet">
-        {dry ? "opens nothing" : r.pulls_open ? `${count(r.pulls_open, "fix", "fixes")} to review` : "nothing to review"}
-      </span>
-    </>
   )
 }
 
 function LastScan({ repository: r }: { repository: Repository }) {
   const run = r.last_run
   if (!run) return <span className="text-quiet">None yet</span>
-  if (run.status === "waiting") return <strong className="text-unknown">Starts soon</strong>
-  if (run.status === "running") return <strong className="text-unknown">Running now</strong>
+  if (run.status === "waiting") return <span className="font-medium text-unknown">Starts soon</span>
+  if (run.status === "running") return <span className="font-medium text-unknown">Running now</span>
   return (
     <>
       <Link to="/runs/$id" params={{ id: String(run.id) }}>
         {capital(when(run.created_at))}
       </Link>
-      <br />
-      <span className="text-sm text-quiet">
-        {run.status === "failed" && <strong className="text-attention">Failed. </strong>}
+      <span className="block text-xs text-quiet">
+        {run.status === "failed" && <span className="font-medium text-attention-ink">Failed. </span>}
         {money(run.cost_usd)}
       </span>
     </>

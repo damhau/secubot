@@ -5,7 +5,7 @@ import { api } from "@/api/client"
 import { count } from "@/lib/format"
 import { Button } from "./button"
 import { Dialog } from "./dialog"
-import { Field, Problem } from "./layout"
+import { Actions, Field, Problem } from "./layout"
 
 const SHORTEST = 10
 
@@ -35,7 +35,7 @@ export function DismissDialog({
       description={`${title}, in ${repository}`}
     >
       <form
-        className="flex flex-col gap-5"
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           dismiss.mutate({ body: { ids, reason } })
@@ -57,12 +57,12 @@ export function DismissDialog({
           />
         </Field>
         <Problem error={dismiss.error} />
-        <div className="flex flex-wrap gap-3">
+        <Actions>
+          <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" look="primary" disabled={dismiss.isPending || reason.trim().length < SHORTEST}>
             {dismiss.isPending ? "Dismissing…" : "Dismiss"}
           </Button>
-          <Button onClick={onClose}>Cancel</Button>
-        </div>
+        </Actions>
       </form>
     </Dialog>
   )

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { duration, list, onWhen, when } from "./format"
-import { type Repository, findingsText, headline, todos } from "./repositories"
+import { type Repository, findingsText, todos } from "./repositories"
 
 const none = { confirmed: 0, proposed: 0, pending: 0, waiting: 0, dismissed: 0, excluded: 0, fixed: 0 }
 
@@ -23,21 +23,6 @@ const repository = (name: string, changes: Partial<Repository> = {}) =>
     sync_error: null,
     ...changes,
   }) as Repository
-
-const said = (...all: Repository[]) => headline(all, all.flatMap(todos))
-
-describe("the headline", () => {
-  it("names who needs someone", () => {
-    const dry = repository("shop", { mode: "dry_run" })
-    expect(said(repository("a"), repository("b"))).toBe("Nothing needs you right now")
-    expect(said(dry)).toBe("shop needs you")
-    expect(said(dry, repository("a"))).toBe("shop needs you. The other one doesn’t.")
-    expect(said(dry, repository("a"), repository("b"))).toBe("shop needs you. The other two don’t.")
-    expect(said(...["a", "b", "c", "d"].map((n) => repository(n, { pulls_open: 1 })))).toBe(
-      "Four repositories need you",
-    )
-  })
-})
 
 describe("what waits for someone", () => {
   it("counts a dry run only when it can be reviewed", () => {
@@ -61,8 +46,8 @@ describe("text", () => {
   it("adds findings up, without those left out", () => {
     const important = { ...none, confirmed: 1, pending: 2, dismissed: 4, excluded: 90 }
     expect(findingsText(repository("a", { important }))).toEqual({
-      open: "3 open",
-      rest: " of 7: 1 confirmed, 2 to analyse, 4 dismissed",
+      open: "3 open of 7",
+      detail: "1 confirmed, 2 to analyse, 4 dismissed",
     })
   })
   it("uses days people know", () => {

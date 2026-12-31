@@ -5,7 +5,6 @@ const shortDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "shor
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
 
 export const money = (n: number) => dollars.format(n)
-export const wholeMoney = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`
 
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
 export const daysBetween = (from: Date, to: Date) =>

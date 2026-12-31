@@ -7,7 +7,7 @@ import { capital } from "@/lib/format"
 import { shortName } from "@/lib/repositories"
 import { Button } from "./button"
 import { Dialog } from "./dialog"
-import { Check, Field, Problem } from "./layout"
+import { Actions, Check, Field, Problem } from "./layout"
 
 type Detail = Schema["RepositoryDetail"]
 
@@ -39,7 +39,7 @@ export function ConfigDialog({ repository: r, onClose }: { repository: Detail; o
     Object.entries(values).filter(([path, value]) => value !== setting(r.config, path)),
   )
   const text = (path: string) => ({
-    className: "field font-mono text-sm",
+    className: "field font-mono",
     value: String(values[path] ?? ""),
     onChange: (e: { target: { value: string } }) => set(path, e.target.value || null),
   })
@@ -69,14 +69,14 @@ export function ConfigDialog({ repository: r, onClose }: { repository: Detail; o
             : `Nothing changes on GitHub yet. The next scan uses them, and they are proposed to ${name} when you go live.`
         }
       >
-        <pre className="max-h-96 overflow-auto rounded-md bg-ground py-3 font-mono text-sm">
+        <pre className="max-h-96 overflow-auto rounded-md bg-ground py-3 font-mono text-xs">
           {changedLines(preview.data.before, preview.data.after).map((line, i) => (
             <span
               key={i}
               className={
                 line.isNew
-                  ? "block border-l-4 border-proposed bg-proposed/15 px-3"
-                  : "block border-l-4 border-transparent px-3"
+                  ? "block border-l-2 border-proposed bg-proposed/12 px-3"
+                  : "block border-l-2 border-transparent px-3"
               }
             >
               {line.isNew && <span className="sr-only">New: </span>}
@@ -85,7 +85,8 @@ export function ConfigDialog({ repository: r, onClose }: { repository: Detail; o
           ))}
         </pre>
         <Problem error={save.error} />
-        <div className="flex flex-wrap gap-3">
+        <Actions>
+          <Button onClick={() => preview.reset()}>Back</Button>
           <Button
             look="primary"
             disabled={save.isPending}
@@ -93,8 +94,7 @@ export function ConfigDialog({ repository: r, onClose }: { repository: Detail; o
           >
             {save.isPending ? "Saving…" : opens ? "Open the pull request" : "Save"}
           </Button>
-          <Button onClick={() => preview.reset()}>Back</Button>
-        </div>
+        </Actions>
       </Dialog>
     )
   }
@@ -110,7 +110,7 @@ export function ConfigDialog({ repository: r, onClose }: { repository: Detail; o
       }
     >
       <form
-        className="flex flex-col gap-5"
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           preview.mutate({ params, body: { changes } })
@@ -125,7 +125,7 @@ export function ConfigDialog({ repository: r, onClose }: { repository: Detail; o
         <Field label="Test command" hint="A fix only becomes a pull request when this passes.">
           <input {...text("commands.test")} />
         </Field>
-        <div className="grid gap-5 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Findings to handle">
             <select
               className="field"
@@ -166,7 +166,7 @@ export function ConfigDialog({ repository: r, onClose }: { repository: Detail; o
             onChange={(e) => set("scanners.claude_security.enabled", e.target.checked)}
           />
           {values["scanners.claude_security.enabled"] === true && (
-            <div className="grid gap-5 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Days between these scans">
                 <input {...number("scanners.claude_security.every_days", 1, 90)} />
               </Field>
@@ -177,7 +177,8 @@ export function ConfigDialog({ repository: r, onClose }: { repository: Detail; o
           )}
         </div>
         <Problem error={preview.error} />
-        <div className="flex flex-wrap gap-3">
+        <Actions>
+          <Button onClick={onClose}>Cancel</Button>
           <Button
             type="submit"
             look="primary"
@@ -185,8 +186,7 @@ export function ConfigDialog({ repository: r, onClose }: { repository: Detail; o
           >
             {preview.isPending ? "Checking…" : "Preview the changes"}
           </Button>
-          <Button onClick={onClose}>Cancel</Button>
-        </div>
+        </Actions>
       </form>
     </Dialog>
   )

@@ -3,14 +3,14 @@ import type { Schema } from "@/api/client"
 export type Status = Schema["FindingStatus"]
 export type Counts = Schema["StatusCounts"]
 
-export const STATUS: Record<Status, { label: string; tone: string }> = {
-  confirmed: { label: "Confirmed", tone: "text-attention" },
-  proposed: { label: "Fix proposed", tone: "text-proposed-ink" },
-  pending: { label: "Not analysed yet", tone: "text-unknown" },
-  waiting: { label: "No release fixes it yet", tone: "text-quiet" },
-  dismissed: { label: "Dismissed", tone: "text-quiet" },
-  excluded: { label: "Left out", tone: "text-quiet" },
-  fixed: { label: "Fixed", tone: "text-quiet" },
+export const STATUS: Record<Status, { label: string; dot: string }> = {
+  confirmed: { label: "Confirmed", dot: "bg-attention" },
+  proposed: { label: "Fix proposed", dot: "bg-proposed" },
+  pending: { label: "Not analysed", dot: "bg-unknown" },
+  waiting: { label: "No release fixes it yet", dot: "border-[1.5px] border-field" },
+  dismissed: { label: "Dismissed", dot: "border-[1.5px] border-field" },
+  excluded: { label: "Left out", dot: "border-[1.5px] border-field" },
+  fixed: { label: "Fixed", dot: "border-[1.5px] border-field" },
 }
 
 export const OPEN: Status[] = ["confirmed", "proposed", "pending"]

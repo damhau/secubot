@@ -3,9 +3,10 @@ import { Link } from "@tanstack/react-router"
 
 import { type Schema, api } from "@/api/client"
 import { useCanChange } from "@/hooks/use-session"
-import { count, dateText, daysBetween, money, onWhen } from "@/lib/format"
+import { count, dateText, money, onWhen } from "@/lib/format"
 import { shortName } from "@/lib/repositories"
 import { Button } from "./button"
+import { Dot, ModeTag } from "./labels"
 import { Panel, Problem } from "./layout"
 
 type Detail = Schema["RepositoryDetail"]
@@ -13,9 +14,10 @@ type Detail = Schema["RepositoryDetail"]
 export function RunPanel({ run }: { run: Schema["RunOut"] | null }) {
   if (run?.status === "waiting" || run?.status === "running") {
     return (
-      <Panel role="status" className="flex flex-wrap items-center justify-between gap-4 border-l-4 border-unknown">
+      <Panel role="status" className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div>
-          <strong className="text-unknown">
+          <strong className="flex items-center gap-2">
+            <Dot className="bg-unknown" />
             {run.status === "waiting" ? "A scan starts in a moment" : "A scan is running"}
           </strong>
           <p className="text-quiet">
@@ -33,10 +35,13 @@ export function RunPanel({ run }: { run: Schema["RunOut"] | null }) {
   }
   if (run?.status === "failed") {
     return (
-      <Panel className="flex flex-wrap items-center justify-between gap-4 border-l-4 border-attention">
+      <Panel className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div>
-          <strong className="text-attention">The last scan failed</strong>
-          <p>{run.error}</p>
+          <strong className="flex items-center gap-2">
+            <Dot className="bg-attention" />
+            The last scan failed
+          </strong>
+          <p className="whitespace-pre-line text-quiet">{run.error}</p>
         </div>
         <Button asChild>
           <Link to="/runs/$id" params={{ id: String(run.id) }}>
@@ -61,15 +66,18 @@ export function ModePanel({ repository: r }: { repository: Detail }) {
 
   if (r.mode === "live") {
     return (
-      <Panel className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
-        <div className="flex flex-col gap-1.5">
-          <h2 className="text-[1.6rem] text-petrol">Live</h2>
-          <p>
+      <Panel className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
+        <div className="flex flex-col gap-1">
+          <h2 className="flex items-center gap-2">
+            <ModeTag repository={r} />
+            {r.state === "paused" ? "No scan starts" : "Scans can open pull requests and issues"}
+          </h2>
+          <p className="text-quiet">
             {r.state === "paused"
-              ? "Its scans are paused."
+              ? "Resume them under “Schedule and limits”."
               : r.next_scan
-                ? `The next scan is ${onWhen(r.next_scan)}. It can open pull requests and issues on ${name}.`
-                : `Its scans can open pull requests and issues on ${name}.`}
+                ? `The next one is ${onWhen(r.next_scan)}. Nothing is merged automatically.`
+                : "Nothing is merged automatically."}
           </p>
           <Problem error={change.error} />
         </div>
@@ -82,52 +90,48 @@ export function ModePanel({ repository: r }: { repository: Detail }) {
     )
   }
 
-  const days = daysBetween(new Date(r.connected_at), new Date())
   const first = !r.last_run?.has_findings
+  const fixes =
+    r.max_prs === 0
+      ? "opens no pull requests, because the configuration allows none"
+      : `opens up to ${count(r.max_prs, "fix", "fixes")} as draft pull requests`
   return (
-    <Panel className="flex flex-wrap items-start gap-x-12 gap-y-6">
-      <div className="flex flex-[1_1_20rem] flex-col gap-2.5">
-        <h2 className="text-[1.6rem] text-attention">
-          {days > 0 ? `Dry run for ${count(days, "day")}` : "Dry run"}
+    <Panel className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
+      <div className="flex max-w-[84ch] flex-[1_1_26rem] flex-col gap-1">
+        <h2 className="flex items-center gap-2">
+          <ModeTag repository={r} />
+          Nothing is opened on GitHub yet
         </h2>
-        <p className="max-w-[52ch]">
-          Nothing is opened on GitHub. A dry run saves no decisions either, so every scan analyses the
-          same findings again.
-          {r.cost_usd > 0 && ` That has cost ${money(r.cost_usd)} since ${dateText(r.connected_at)}.`}
+        <p className="text-quiet">
+          When it goes live, each scan {fixes}, opens an issue for a confirmed finding that Claude can’t
+          fix, and remembers what was dismissed. Nothing is merged automatically.
+          {r.config.draft && r.config.text && " secubot’s configuration is proposed in a pull request right away."}
         </p>
-      </div>
-      <div className="flex flex-[1_1_26rem] flex-col gap-3">
-        <h3 className="font-semibold">What live scans will do</h3>
-        <ul className="flex list-disc flex-col gap-1.5 pl-5">
-          <li>
-            {r.max_prs === 0
-              ? "Open no pull requests, because the configuration allows none"
-              : `Try up to ${count(r.max_prs, "fix", "fixes")} each and open them as draft pull requests, never merged automatically`}
-          </li>
-          <li>Open an issue for a confirmed finding that Claude can’t fix</li>
-          <li>Remember what Claude dismissed, so it isn’t paid for twice</li>
-          {r.config.draft && r.config.text && <li>Propose secubot’s configuration in a pull request, right away</li>}
-        </ul>
-        <Problem error={change.error} />
-        {!central ? (
+        {r.cost_usd > 0 && (
           <p className="text-quiet">
+            Until then every scan analyses the same findings again. That has cost {money(r.cost_usd)} since{" "}
+            {dateText(r.connected_at)}.
+          </p>
+        )}
+        {!central && (
+          <p>
             To go live, remove <code>dry-run: true</code> from its secubot workflow on GitHub.
           </p>
-        ) : (
-          canChange && (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <Button
-                look="urgent"
-                disabled={change.isPending || first}
-                onClick={() => change.mutate({ params, body: { mode: "live" } })}
-              >
-                {change.isPending ? "Going live…" : "Go live"}
-              </Button>
-              {first && <span className="text-quiet">Review a first scan before you go live.</span>}
-            </div>
-          )
         )}
+        <Problem error={change.error} />
       </div>
+      {central && canChange && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {first && <span className="text-xs text-quiet">Review a first scan before you go live.</span>}
+          <Button
+            look="primary"
+            disabled={change.isPending || first}
+            onClick={() => change.mutate({ params, body: { mode: "live" } })}
+          >
+            {change.isPending ? "Going live…" : "Go live"}
+          </Button>
+        </div>
+      )}
     </Panel>
   )
 }

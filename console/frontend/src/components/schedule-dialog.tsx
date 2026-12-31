@@ -7,7 +7,7 @@ import { localTime } from "@/lib/format"
 import { shortName } from "@/lib/repositories"
 import { Button } from "./button"
 import { Dialog } from "./dialog"
-import { Check, Field, Problem } from "./layout"
+import { Actions, Check, Field, Problem } from "./layout"
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => ({ hour, text: localTime(hour) })).sort((a, b) =>
   a.text.localeCompare(b.text),
@@ -54,19 +54,19 @@ export function ScheduleDialog({
         }
       >
         <Problem error={disconnect.error} />
-        <div className="flex flex-wrap gap-3">
-          <Button look="urgent" disabled={disconnect.isPending} onClick={() => disconnect.mutate({ params })}>
+        <Actions>
+          <Button onClick={() => setLeaving(false)}>Back</Button>
+          <Button look="danger" disabled={disconnect.isPending} onClick={() => disconnect.mutate({ params })}>
             Disconnect
           </Button>
-          <Button onClick={() => setLeaving(false)}>Back</Button>
-        </div>
+        </Actions>
       </Dialog>
     )
   }
   return (
     <Dialog onClose={onClose} title={`Schedule and limits of ${name}`}>
       <form
-        className="flex flex-col gap-5"
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           save.mutate({
@@ -81,7 +81,7 @@ export function ScheduleDialog({
       >
         {central ? (
           <>
-            <div className="grid gap-5 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Daily scan at" hint="In your time zone.">
                 <select className="field" value={hour} onChange={(e) => setHour(Number(e.target.value))}>
                   {HOURS.map((h) => (
@@ -112,17 +112,17 @@ export function ScheduleDialog({
           <p>This repository runs secubot in its own workflow, which also sets the schedule.</p>
         )}
         <Problem error={save.error} />
-        <div className="flex flex-wrap items-center gap-3">
+        <Actions>
+          <Button look="plain" className="mr-auto text-danger" onClick={() => setLeaving(true)}>
+            Disconnect {name}
+          </Button>
+          <Button onClick={onClose}>Cancel</Button>
           {central && (
             <Button type="submit" look="primary" disabled={save.isPending}>
               Save
             </Button>
           )}
-          <Button onClick={onClose}>Cancel</Button>
-          <Button look="plain" className="ml-auto" onClick={() => setLeaving(true)}>
-            Disconnect {name}
-          </Button>
-        </div>
+        </Actions>
       </form>
     </Dialog>
   )

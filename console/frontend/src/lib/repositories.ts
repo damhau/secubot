@@ -1,5 +1,5 @@
 import type { Schema } from "@/api/client"
-import { count, dateText, list, money } from "./format"
+import { count, dateText, money } from "./format"
 import { openCount } from "./findings"
 
 export type Repository = Schema["RepositoryOut"]
@@ -14,14 +14,13 @@ export interface Todo {
   action: string
   to: "repository" | "findings" | "github"
   url?: string
-  urgent: boolean
 }
 
 export function todos(r: Repository): Todo[] {
   const name = shortName(r.full_name)
   const found: Todo[] = []
   const add = (todo: Partial<Todo> & Pick<Todo, "title" | "text" | "action">) =>
-    found.push({ repository: r.full_name, to: "repository", urgent: false, ...todo })
+    found.push({ repository: r.full_name, to: "repository", ...todo })
 
   if (r.sync_error) {
     add({ title: `The console can’t read ${name}`, text: r.sync_error, action: "See the repository" })
@@ -45,7 +44,6 @@ export function todos(r: Repository): Todo[] {
       title: `${name} is still in dry run`,
       text: `${count(r.runs, "scan")} since ${dateText(r.connected_at)} cost ${money(r.cost_usd)}, with nothing opened on GitHub.`,
       action: "Review and go live",
-      urgent: true,
     })
   }
   if (r.mode === "live" && r.important.confirmed > 0) {
@@ -55,7 +53,6 @@ export function todos(r: Repository): Todo[] {
       text: "Claude confirmed them, and no fix is ready for review.",
       action: "See the findings",
       to: "findings",
-      urgent: true,
     })
   }
   if (r.pulls_open > 0) {
@@ -79,19 +76,7 @@ export function todos(r: Repository): Todo[] {
   return found
 }
 
-const NUMBERS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
-export const numberWord = (n: number) => NUMBERS[n] ?? String(n)
-
-export function headline(repositories: Repository[], waiting: Todo[]): string {
-  const names = [...new Set(waiting.map((t) => shortName(t.repository)))]
-  const others = repositories.length - names.length
-  if (names.length === 0) return "Nothing needs you right now"
-  const first = names.length > 3 ? `${numberWord(names.length)} repositories need you` : `${list(names)} ${names.length === 1 ? "needs" : "need"} you`
-  if (others === 0) return first
-  return `${first}. ${others === 1 ? "The other one doesn’t" : `The other ${numberWord(others).toLowerCase()} don’t`}.`
-}
-
-export function findingsText(r: Repository): { open: string; rest: string } {
+export function findingsText(r: Repository): { open: string; detail: string } {
   const c = r.important
   const open = openCount(c)
   const total = open + c.waiting + c.dismissed + c.fixed
@@ -103,6 +88,6 @@ export function findingsText(r: Repository): { open: string; rest: string } {
     c.dismissed && `${c.dismissed} dismissed`,
     c.fixed && `${c.fixed} fixed`,
   ].filter(Boolean)
-  if (total === 0) return { open: "None found", rest: "" }
-  return { open: open ? `${open} open` : "None open", rest: ` of ${total}: ${parts.join(", ")}` }
+  if (total === 0) return { open: "None found", detail: "" }
+  return { open: `${open || "None"} open of ${total}`, detail: parts.join(", ") }
 }

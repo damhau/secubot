@@ -6,8 +6,7 @@ import { Button } from "@/components/button"
 import { FindingTable } from "@/components/finding-table"
 import { Page, Panel, Problem } from "@/components/layout"
 import { cn } from "@/lib/cn"
-import { OPEN, type Status, openCount } from "@/lib/findings"
-import { count } from "@/lib/format"
+import { OPEN, type Status } from "@/lib/findings"
 import { shortName } from "@/lib/repositories"
 
 const VIEWS = {
@@ -42,13 +41,6 @@ export const Route = createFileRoute("/findings/")({
   }),
 })
 
-function title(counts: Schema["StatusCounts"] | undefined, repository?: string): string {
-  if (!counts) return "Findings"
-  const n = openCount(counts)
-  const where = repository ? ` in ${shortName(repository)}` : ""
-  return n === 0 ? `No finding is open${where}` : `${count(n, "finding")} ${n === 1 ? "is" : "are"} open${where}`
-}
-
 function Findings() {
   const search = Route.useSearch()
   const navigate = Route.useNavigate()
@@ -77,16 +69,15 @@ function Findings() {
   const pages = Math.ceil((found.data?.groups ?? 0) / PAGE)
 
   return (
-    <Page className="gap-7">
-      <div className="flex flex-col gap-2">
-        <h1>{title(counts, repository)}</h1>
-        <p className="max-w-[70ch] text-lg text-quiet">
-          {severity === "all" ? "Findings of every severity" : "Critical and high findings"}
-          {repository ? "" : " from every connected repository"}. Identical ones share a row.
-        </p>
-      </div>
+    <Page
+      title="Findings"
+      note={`${severity === "all" ? "Findings of every severity" : "Critical and high findings"} ${
+        repository ? `in ${shortName(repository)}` : "from every connected repository"
+      }. Identical ones share a row.`}
+      className="gap-4 pt-4"
+    >
       <div className="flex flex-col gap-4">
-        <div role="group" aria-label="Status" className="flex flex-wrap gap-2">
+        <div role="group" aria-label="Status" className="flex flex-wrap gap-x-6 border-b">
           {Object.entries(VIEWS).map(([key, v]) => {
             const n = counts && v.statuses.reduce((sum, s) => sum + counts[s], 0)
             const on = key === view
@@ -96,47 +87,25 @@ function Findings() {
                 type="button"
                 aria-pressed={on}
                 className={cn(
-                  "rounded-md border-[1.5px] border-petrol px-4 py-2.5 font-semibold",
-                  on ? "bg-petrol text-white" : "text-petrol hover:bg-panel",
+                  "-mb-px border-b-2 px-0.5 py-2 text-sm",
+                  on
+                    ? "border-petrol font-semibold"
+                    : "border-transparent font-medium text-quiet hover:text-ink",
                 )}
                 onClick={() => show({ view: key === "open" ? undefined : (key as View) })}
               >
                 {v.label}
-                {n !== undefined && ` (${n.toLocaleString("en-US")})`}
+                {n !== undefined && (
+                  <span className="font-normal text-quiet"> {n.toLocaleString("en-US")}</span>
+                )}
               </button>
             )
           })}
         </div>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <label className="flex items-center gap-2.5">
-            <span className="font-semibold">Repository</span>
-            <select
-              className="field w-auto"
-              value={repository ?? ""}
-              onChange={(e) => show({ repository: e.target.value || undefined })}
-            >
-              <option value="">All</option>
-              {repositories.data?.map((r) => (
-                <option key={r.full_name} value={r.full_name}>
-                  {r.full_name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-2.5">
-            <span className="font-semibold">Severity</span>
-            <select
-              className="field w-auto"
-              value={severity ?? ""}
-              onChange={(e) => show({ severity: e.target.value === "all" ? "all" : undefined })}
-            >
-              <option value="">Critical and high</option>
-              <option value="all">All</option>
-            </select>
-          </label>
+        <div className="flex flex-wrap items-center gap-2">
           <form
             role="search"
-            className="flex grow items-center gap-2.5"
+            className="flex max-w-md flex-[1_1_18rem] items-center gap-2"
             onSubmit={(e) => {
               e.preventDefault()
               void show({ q: typed.trim() || undefined })
@@ -145,20 +114,42 @@ function Findings() {
             <input
               type="search"
               aria-label="Search titles, files and rules"
-              placeholder="Title, file or rule"
-              className="field min-w-40 grow basis-0"
+              placeholder="Search title, file or rule"
+              className="field min-w-0 grow"
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
             />
             <Button type="submit">Search</Button>
           </form>
+          <select
+              aria-label="Repository"
+              className="field w-auto max-w-full"
+              value={repository ?? ""}
+              onChange={(e) => show({ repository: e.target.value || undefined })}
+            >
+              <option value="">All repositories</option>
+              {repositories.data?.map((r) => (
+                <option key={r.full_name} value={r.full_name}>
+                  {r.full_name}
+                </option>
+              ))}
+          </select>
+          <select
+              aria-label="Severity"
+              className="field w-auto max-w-full"
+              value={severity ?? ""}
+              onChange={(e) => show({ severity: e.target.value === "all" ? "all" : undefined })}
+            >
+              <option value="">Critical and high</option>
+              <option value="all">All severities</option>
+          </select>
         </div>
       </div>
       <Problem error={found.error} />
       {found.data?.items.length === 0 && <Empty view={view} search={search} />}
       {found.data && found.data.items.length > 0 && <FindingTable groups={found.data.items} />}
       {pages > 1 && (
-        <nav aria-label="Pages" className="flex items-center gap-4">
+        <nav aria-label="Pages" className="flex items-center gap-3 text-sm text-quiet">
           <Button disabled={page === 1} onClick={() => show({ page: page - 1 })}>
             Previous
           </Button>
