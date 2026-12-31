@@ -1,5 +1,5 @@
 # Built from the repository's root, because the console uses the secubot package itself.
-FROM node:24-slim AS frontend
+FROM node:26-slim AS frontend
 WORKDIR /build
 COPY console/frontend/package.json console/frontend/package-lock.json ./
 RUN npm ci --ignore-scripts
