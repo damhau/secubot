@@ -76,6 +76,15 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 3s
+          --health-retries 20
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -88,6 +97,25 @@ jobs:
         run: |
           if docker run --rm secubot-console 2> refused.txt; then exit 1; fi
           grep CONSOLE_SESSION_KEY refused.txt
+      - name: It starts, as in Kubernetes
+        run: |
+          cat > settings.env <<EOF
+          CONSOLE_DATABASE_URL=postgresql://postgres@localhost:5432/postgres
+          CONSOLE_PUBLIC_URL=https://secubot.example.com
+          CONSOLE_ALLOWED_HOSTS=["secubot.example.com"]
+          CONSOLE_SESSION_KEY=$(openssl rand -hex 32)
+          CONSOLE_ENTRA_TENANT_ID=$(uuidgen)
+          CONSOLE_ENTRA_CLIENT_ID=$(uuidgen)
+          CONSOLE_ENTRA_CLIENT_SECRET=unused
+          EOF
+          run=(docker run --network host --env-file settings.env --read-only --tmpfs /tmp --cap-drop ALL)
+          "${run[@]}" --rm secubot-console secubot-console migrate
+          "${run[@]}" --detach --name console secubot-console
+          get=(curl --silent --fail --header "Host: secubot.example.com")
+          "${get[@]}" --retry 20 --retry-delay 1 --retry-all-errors localhost:8000/api/v1/health
+          "${get[@]}" localhost:8000/ | grep '<div id="root">'
+      - if: failure()
+        run: docker logs console
 
   image:
     if: github.event_name == 'push'

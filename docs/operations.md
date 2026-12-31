@@ -177,6 +177,16 @@ Ways to cut cost:
 | `claude-security: failed: … error_max_budget_usd` / `timed out` | Raise `claude_security.budget_usd` or `timeout_minutes`, or lower `effort` or narrow `scope`. The next attempt waits `every_days` |
 | `claude-security: failed: no Claude Security result` | No result yet, or the `claude-security` job failed before it saved one. Auto-close is held until a scan succeeds |
 
+### Central scans
+
+| Symptom | Cause / fix |
+|---|---|
+| The console shows *failed* for a run | Its link opens the run in the runner repository, with the log of the job that stopped |
+| `source` or `publish`: *Only the runner repository's scan workflow gets access* | `CONSOLE_RUNNER_REPOSITORY` or `CONSOLE_RUNNER_BRANCH` doesn't match the repository the run is in, or its `scan.yml` calls another workflow than `CONSOLE_CENTRAL_WORKFLOW` |
+| `source`: *The runner repository is public* | Make it private |
+| `source`: connection refused or timed out | The `console` input of `scan.yml` isn't the console's host name, or GitHub's runners can't reach it. It has to be reachable from the internet |
+| A repository can't be connected | Install the console's GitHub App on it, and add its owner to `CONSOLE_GITHUB_OWNERS` |
+
 ## Running locally
 
 The deterministic stages need no API key:

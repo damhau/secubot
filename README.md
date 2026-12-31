@@ -168,18 +168,21 @@ merged Dependabot PR, a manual fix), the next run closes its secubot issue or PR
 | [Onboarding](docs/onboarding.md) | Secrets, repository settings, GitHub App, egress audit→block, GHAS, monorepo and cross-org variants, control plane |
 | [Configuration](docs/configuration.md) | `.secfix.yml` reference and the reusable workflow's inputs/secrets |
 | [Operations](docs/operations.md) | Releases and pinning, scanner upgrades, costs, troubleshooting, running locally |
+| [Console](console/README.md) | A web app for many repositories: connect them, see every finding and the cost, scan from one private repository. Not released yet |
 | [Alternatives](docs/alternatives.md) | Claude Security, claude-code-action, OpenHands, Copilot Autofix, and when to use them instead |
 
 ## Repository layout
 
 ```
 .github/workflows/secfix.yml        reusable workflow (workflow_call), the pipeline itself
+.github/workflows/central.yml       the same pipeline for the console's runner repository
 .github/workflows/control-plane.yml optional: staggered dispatch + fleet dashboard
 .github/actions/setup-secubot/      composite action: uv + secubot (+ bubblewrap for agents)
 src/secubot/                        normaliser, state, triage, fix loop, publisher (Python, uv)
 src/secubot/prompts/                system, triage (analyse/challenge) and fix prompts
 scanners/                           pinned scanner versions + hash-locked requirements
 scripts/                            install-scanners, lock-scanners, release
+console/                            web app: repositories, findings, cost (FastAPI, React)
 control-plane/fleet.yml             repositories driven by the control plane
 examples/                           caller workflow + config for a repo and for a monorepo
 tests/                              offline tests (fixtures, fake agent, local git remotes)

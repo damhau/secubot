@@ -19,6 +19,11 @@ Why not the alternatives:
 - **A single central job that clones and pushes to every repository** needs a token that
   can write everywhere, and its blast radius is the whole organisation.
 
+To see and manage many repositories in one place, use the
+[console](../console/README.md) instead of the steps on this page. It scans them from one
+private runner repository. Each run gets short-lived tokens for the one repository it
+scans, so no job holds a token for all of them.
+
 With the hybrid model, every run uses the target repository's own short-lived
 `GITHUB_TOKEN`, logs stay in that repository, and upgrades roll out as one-line reviewed
 PRs (`@v1` → a digest pin, via Renovate/Dependabot).

@@ -40,8 +40,9 @@ rights.
 - **Permissions start at `permissions: {}`.** Each job gets only what it needs (see the
   [job table](architecture.md#architecture)). The model runs only in jobs with
   `contents: read`, and the job holding write tokens runs no model and no repository code.
-- **No cloud credentials anywhere.** The workflow defines no OIDC (`id-token`) permission
-  and no cloud secrets. Don't add any to the caller.
+- **No cloud credentials anywhere.** `secfix.yml` defines no OIDC (`id-token`) permission
+  and no cloud secrets. Don't add any to the caller. `central.yml` does use OIDC, only to
+  prove to the console which run it is ([central scans](#central-scans)).
 - **Checkouts use `persist-credentials: false`,** except the publish job's single checkout
   that pushes.
 - **Every action is pinned to a full commit SHA,** with the version in a comment. Dependabot
@@ -65,6 +66,30 @@ rights.
   - pip-audit on fully pinned requirements runs with `--no-deps --disable-pip`, so it
     builds no packages.
   - semgrep runs with `--metrics=off` and trivy with `--disable-telemetry`.
+
+### Central scans
+
+With the [console](../console/README.md), one private runner repository scans the other
+repositories through `central.yml`. The jobs are those of `secfix.yml`, and the controls on
+this page apply to them too. What differs:
+
+| Control | Effect |
+|---|---|
+| Tokens come from the console, per run | A job sends the console the identity token that GitHub signed for it. The console checks the signature, the runner repository and its default branch, `workflow_dispatch`, and that the job belongs to `central.yml`. It refuses a public runner repository |
+| One repository, one purpose | The token covers the run's repository only and expires within an hour. `source` gets read access. `publish` gets write access, and only when the run isn't a dry run |
+| The console decides what is scanned | The workflow's inputs carry a run number. The `repository` input is a label for people |
+| No permissions in the jobs in between | The jobs that run scanners, the model or repository code have `permissions: {}` and get the code as an artifact |
+| No caches | One repository's code can't leave files behind for the scan of another |
+| No upload to Code Scanning | Findings appear in the console, not in the repository's Security tab |
+
+The runner repository's logs and artifacts hold the code and findings of every repository
+it scans, so give access to it only to people who may read all of them. Anyone who can push
+to its default branch can change the workflow, use the Anthropic key, and read the code of
+the repositories while they are scanned.
+
+The console's GitHub App can write to every connected repository, so its private key is the
+most valuable secret of the setup. It has no **Workflows** permission: a token can't change
+what CI runs. The console never clones or runs repository code.
 
 ### The agent (triage and fix)
 
