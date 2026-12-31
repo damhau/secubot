@@ -43,9 +43,11 @@ narrows it further:
 - `contents: write`: publish pushes `secfix/*` and `secfix-state`
 - `pull-requests: write`, `issues: write`: publish
 - `security-events: write`: SARIF upload
-- `actions: read`: SARIF upload on private repositories
+- `actions: read`: SARIF upload on private repositories, and the `claude-security` job's
+  lookup of its last result
 
-With `code-scanning: false` you can drop `security-events` and `actions`.
+Keep all of them, even with `code-scanning: false` or Claude Security off. GitHub refuses to
+start the run when a job asks for more than the caller grants.
 
 ## `.secfix.yml`
 
@@ -103,8 +105,27 @@ so.
 | `pip_audit` | `true` | Python: dependencies (`uv.lock` or `requirements*.txt`) |
 | `semgrep.enabled` | `true` | |
 | `semgrep.configs` | `[p/default]` | registry packs, or rule files relative to the repository |
+| `claude_security.enabled` | `false` | the Claude Security plugin's codebase scan, in its own job ([architecture](architecture.md#claude-security)) |
+| `claude_security.every_days` | `7` | days between scans, `1` to `90`. The runs in between reuse the last result |
+| `claude_security.effort` | `medium` | `low`: one researcher over the repository. `medium`: one researcher per component and category. `high`: twice as many |
+| `claude_security.scope` | `[]` | directories to scan, relative to the repository. Empty scans the whole repository |
+| `claude_security.model` | `claude-opus-5-5` | the plugin's orchestrator, researchers and verifiers. Its helper agents use Sonnet |
+| `claude_security.budget_usd` | `50` | per scan, up to `1000` |
+| `claude_security.timeout_minutes` | `180` | per scan, `10` to `330` |
 
 Go scanners run only when Go is detected, Python scanners only when Python is.
+
+To scan the API code with Claude Security every two weeks:
+
+```yaml
+scanners:
+  claude_security:
+    enabled: true
+    every_days: 14
+    scope: [services/api]
+```
+
+Changing `effort` or `scope` starts a new scan on the next run.
 
 ### `policy`
 
@@ -200,4 +221,7 @@ Each workflow step is a `secubot` subcommand. `secubot <cmd> --help` lists the o
 | `publish` | branches, PRs, issues and state commits (`--dry-run`) |
 | `summary` | job summary markdown + `run-report.json` |
 | `pip-audit-sarif` | convert a pip-audit JSON report to SARIF |
+| `claude-security-plan` | fetch the last Claude Security result, decide whether this run scans (`--github-output`) |
+| `claude-security-scan` | run the Claude Security plugin, keep its SARIF and `meta.json` |
+| `claude-security-collect` | add the Claude Security SARIF and its status to the scan job's SARIF directory |
 | `fleet-dispatch`, `fleet-report` | control plane |

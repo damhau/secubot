@@ -101,6 +101,70 @@ def cmd_scan(args) -> int:
     return 0
 
 
+def _step_summary(text: str) -> None:
+    print(text, file=sys.stderr)
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+
+
+def cmd_claude_security_plan(args) -> int:
+    from secubot import claude_security as cs
+
+    cfg = _cfg(args).scanners.claude_security
+    mode, previous = cs.plan(
+        cfg,
+        Path(args.dir),
+        repo=os.environ.get("GITHUB_REPOSITORY", ""),
+        instance=args.instance,
+        workflow_ref=os.environ.get("GITHUB_WORKFLOW_REF", ""),
+        branch=os.environ.get("GITHUB_REF_NAME", ""),
+        run_id=os.environ.get("GITHUB_RUN_ID", ""),
+        now=dt.datetime.now(dt.UTC),
+    )
+    _step_summary(cs.plan_summary(mode, cfg, previous))
+    if args.github_output:
+        _gh_output(mode=mode, timeout_minutes=str(cfg.timeout_minutes + 10))
+    return 0
+
+
+def cmd_claude_security_scan(args) -> int:
+    from secubot import claude_security as cs
+
+    cfg = _cfg(args).scanners.claude_security
+    meta = cs.scan(
+        cfg,
+        _repo(args),
+        Path(args.plugin_dir).resolve(),
+        Path(args.dir),
+        run_id=os.environ.get("GITHUB_RUN_ID", ""),
+        now=dt.datetime.now(dt.UTC),
+    )
+    if meta.status == "ok":
+        _step_summary(
+            f"Claude Security: {meta.findings} findings ({meta.verification or 'unverified'}), "
+            f"${meta.cost_usd:.2f}."
+        )
+        return 0
+    _step_summary(f"Claude Security failed: {meta.error} (${meta.cost_usd:.2f}).")
+    return 1
+
+
+def cmd_claude_security_collect(args) -> int:
+    from secubot import claude_security as cs
+
+    status = cs.collect(
+        _cfg(args).scanners.claude_security,
+        _repo(args),
+        Path(args.dir),
+        Path(args.sarif_dir),
+        os.environ.get("GITHUB_RUN_ID", ""),
+    )
+    if status is not None:
+        print(f"{cs.TOOL}: {status}", file=sys.stderr)
+    return 0
+
+
 def cmd_normalise(args) -> int:
     from secubot.normalise import normalise, severity_counts
 
@@ -432,6 +496,27 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--out", required=True)
     sp.add_argument("--tools", default="", help="comma-separated subset")
     sp.add_argument("--strict", action="store_true", help="fail if any scanner fails")
+
+    sp = add(
+        "claude-security-plan",
+        cmd_claude_security_plan,
+        "fetch the last Claude Security result, decide whether a scan is due",
+    )
+    sp.add_argument("--dir", required=True, help="where the result goes")
+    sp.add_argument("--instance", default="", help="workflow `instance` input")
+    sp.add_argument("--github-output", action="store_true")
+
+    sp = add("claude-security-scan", cmd_claude_security_scan, "run the Claude Security scan")
+    sp.add_argument("--dir", required=True, help="the result directory `plan` filled")
+    sp.add_argument("--plugin-dir", required=True, help="the claude-security plugin")
+
+    sp = add(
+        "claude-security-collect",
+        cmd_claude_security_collect,
+        "add the Claude Security result to the scanners' SARIF",
+    )
+    sp.add_argument("--dir", required=True, help="the result directory")
+    sp.add_argument("--sarif-dir", required=True)
 
     sp = add("normalise", cmd_normalise, "parse, dedup and cluster SARIF into report.json")
     sp.add_argument("--sarif-dir", required=True)

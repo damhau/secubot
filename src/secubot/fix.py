@@ -45,6 +45,7 @@ FIX_SCHEMA = {
 }
 
 RECHECK_COMMAND = "secubot recheck"
+NOT_RESCANNABLE = "no scanner in this pipeline can re-check this finding (Claude Security)"
 
 
 class FixOutput(BaseModel):
@@ -181,6 +182,10 @@ def make_verifier(
             if not step.ok:
                 return steps, [f"`{command}` failed (exit {step.exit_code})"]
         tools = [t for t in cluster.tools if t in ALL_TOOLS]
+        if not tools:
+            if not steps:
+                return steps, [NOT_RESCANNABLE + " and no build or test command is configured"]
+            return steps, []
         out = workdir / f"verify-{attempt}"
         start = time.monotonic()
         statuses = run_scanners(tools, repo_root, out, cfg)
@@ -409,6 +414,8 @@ def _finish(result: FixResult, out_dir: Path, diff: str) -> FixResult:
 def recheck(cluster: Cluster, baseline: ScanReport, cfg: SecfixConfig, repo_root: Path) -> str:
     """Used by the agent through `secubot recheck` while iterating."""
     tools = [t for t in cluster.tools if t in ALL_TOOLS]
+    if not tools:
+        return f"{NOT_RESCANNABLE}: rely on the tests and your own review."
     with tempfile.TemporaryDirectory(prefix="secubot-recheck-") as tmp:
         statuses = run_scanners(tools, repo_root, Path(tmp), cfg)
         failed = [s for s in statuses if not s.ok]

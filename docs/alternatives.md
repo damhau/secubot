@@ -10,7 +10,7 @@ the linked pages for current scope and pricing.
 
 | Tool | Finds issues | Fixes | Runs | Good fit when |
 |---|---|---|---|---|
-| **secubot** | scanners (trivy, govulncheck, gosec, bandit, pip-audit, semgrep) | draft PR after build/test/rescan; otherwise an issue | your GitHub Actions, daily | you want scanner backlogs worked down automatically, with every control in your repository |
+| **secubot** | scanners (trivy, govulncheck, gosec, bandit, pip-audit, semgrep), optionally Claude Security | draft PR after build/test/rescan; otherwise an issue | your GitHub Actions, daily | you want scanner backlogs worked down automatically, with every control in your repository |
 | **Claude Security** (managed, Enterprise plan) | Claude, multi-agent, hosted | yes | hosted, monitors connected repositories | you're on Enterprise and want vulnerabilities *beyond* what rule-based scanners see, without running CI for it |
 | **Claude Security plugin** | Claude, multi-agent, in a session | patch files you apply yourself | developer's Claude Code session, on demand | periodic deep reviews of a repository or a branch diff by an engineer |
 | `/security-review`, Code Review, security-guidance plugin | Claude | in-session / review comments | while writing code, on PRs | catching new issues before merge |
@@ -23,8 +23,8 @@ the linked pages for current scope and pricing.
 
 - **Managed product** (Enterprise plan). A hosted service that monitors connected
   repositories and scans them with Claude, including Claude Mythos.
-  - It *discovers* vulnerabilities by reasoning about the code. secubot never does that:
-    triage can only confirm or dismiss what a scanner reported.
+  - It *discovers* vulnerabilities by reasoning about the code. secubot's triage can
+    only confirm or dismiss what a scanner reported, unless you enable the plugin below.
   - Choose it if you're on Enterprise and the gap you care about is logic and authorisation
     bugs that scanners don't express as rules.
   - It doesn't replace your scanners. Anthropic's own documentation places it alongside
@@ -34,11 +34,13 @@ the linked pages for current scope and pricing.
     map, threat model, hunting, independent verification.
   - It writes a report (Markdown, JSONL and **SARIF**) and, on request, reviewed patch
     files. Patches are **never applied automatically**.
-  - It is on-demand and interactive, not a scheduled pipeline, and scans are
-    nondeterministic by design.
-  - A good complement is to have an engineer run it quarterly on high-value repositories.
-    Its SARIF can be uploaded to Code Scanning next to secubot's, and its patches go
-    through normal review.
+  - It is built for on-demand, interactive use, and scans are nondeterministic by design.
+  - secubot can run its codebase scan for you every few days
+    (`scanners.claude_security`, off by default). Its findings then go through triage,
+    fix and publish like a scanner's, and its SARIF goes to Code Scanning. See
+    [architecture](architecture.md#claude-security).
+  - Run it yourself for what secubot doesn't do with it: scanning a branch or a pull
+    request's changes, and its own verified patch files.
 - **`/security-review`, Code Review and the security-guidance plugin** cover the moments
   before merge: one pass over a branch, multi-agent PR review on Team and Enterprise plans,
   and in-session guidance while Claude writes code. secubot covers the debt that is already

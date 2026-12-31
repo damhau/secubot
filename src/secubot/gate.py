@@ -184,10 +184,129 @@ class Gate:
         return pre_tool_use
 
 
+# The background-task tools the plugin's scan uses to wait for its workflow.
+TASK_TOOLS = {"TaskOutput", "TaskStop", "TaskList", "TaskGet", "TaskCreate", "TaskUpdate"}
+PLUGIN = "claude-security"
+PLUGIN_ORCHESTRATOR = f"{PLUGIN}:claude-security"
+PLUGIN_WORKFLOW = f"{PLUGIN}:scan"
+REPORT_DIR = re.compile(r"CLAUDE-SECURITY-[0-9]{8}-[0-9]{6}")
+
+
+@dataclass
+class ScanGate:
+    """The policy for a Claude Security plugin scan, which needs more than triage or fix:
+    subagents, its workflow, and Bash.
+
+    Bash is allowed because its read-only researchers search with it, and is contained by
+    Claude Code's sandbox instead (no network, writes confined to the checkout, credentials
+    scrubbed). Files are read in the checkout, the plugin and the session's temporary
+    directory; they are written only in the scan's own report directories.
+    """
+
+    root: Path
+    plugin_root: Path
+    scratch: Path
+    log: list[dict[str, Any]] = field(default_factory=list)
+
+    def check(self, tool_name: str, tool_input: dict[str, Any]) -> GateDecision:
+        decision = self._check(tool_name, tool_input or {})
+        self.log.append(
+            {
+                "tool": tool_name,
+                "allowed": decision.allowed,
+                "reason": decision.reason,
+                "input": _summarise(tool_name, tool_input or {}),
+            }
+        )
+        return decision
+
+    def _check(self, tool: str, ti: dict[str, Any]) -> GateDecision:
+        if tool == "Read":
+            return self._readable(ti.get("file_path"))
+        if tool == "Grep":
+            return self._readable(ti.get("path"))
+        if tool == "Glob":
+            pattern = str(ti.get("pattern", ""))
+            if ".." in Path(pattern).parts:
+                return GateDecision(False, "glob patterns may not climb out of a directory")
+            if pattern.startswith("/") and not self._readable(pattern.split("*")[0]).allowed:
+                return GateDecision(False, f"glob outside the scanned files: {pattern}")
+            return self._readable(ti.get("path"))
+        if tool in EDIT_TOOLS | WRITE_TOOLS:
+            return self._writable(ti.get("file_path"))
+        if tool == "Bash":
+            if ti.get("dangerouslyDisableSandbox"):
+                return GateDecision(False, "commands run in the sandbox")
+            return GateDecision(True)
+        if tool == "Workflow":
+            if ti.get("name") != PLUGIN_WORKFLOW or ti.get("script") or ti.get("scriptPath"):
+                return GateDecision(False, f"only the {PLUGIN_WORKFLOW} workflow may run")
+            return GateDecision(True)
+        if tool in {"Agent", "Task"}:
+            agent = str(ti.get("subagent_type", ""))
+            if not agent.startswith(f"{PLUGIN}:") or agent == PLUGIN_ORCHESTRATOR:
+                return GateDecision(False, f"only the {PLUGIN} plugin's subagents may run")
+            return GateDecision(True)
+        if tool == "Skill":
+            if not str(ti.get("skill", "")).startswith(f"{PLUGIN}:"):
+                return GateDecision(False, f"only the {PLUGIN} plugin's skills may run")
+            return GateDecision(True)
+        if tool in TASK_TOOLS:
+            return GateDecision(True)
+        return GateDecision(False, f"tool {tool} is not permitted")
+
+    def _resolve(self, raw: str) -> Path:
+        p = Path(raw)
+        return Path(os.path.realpath(p if p.is_absolute() else self.root / p))
+
+    def _readable(self, raw: str | None) -> GateDecision:
+        if not raw:
+            return GateDecision(True)
+        real = self._resolve(raw)
+        for base in (self.plugin_root, self.scratch):
+            if real.is_relative_to(os.path.realpath(base)):
+                return GateDecision(True)
+        root = Path(os.path.realpath(self.root))
+        if not real.is_relative_to(root):
+            return GateDecision(False, f"path outside the scanned files: {raw}")
+        rel = real.relative_to(root).parts
+        if rel[:1] == (".git",):
+            return GateDecision(False, "the .git directory is off limits")
+        return GateDecision(True)
+
+    def _writable(self, raw: str | None) -> GateDecision:
+        if not raw:
+            return GateDecision(False, "missing file path")
+        real = self._resolve(raw)
+        if real.is_relative_to(os.path.realpath(self.scratch)):
+            return GateDecision(True)
+        root = Path(os.path.realpath(self.root))
+        rel = real.relative_to(root).parts if real.is_relative_to(root) else ()
+        if len(rel) > 1 and REPORT_DIR.fullmatch(rel[0]):
+            return GateDecision(True)
+        return GateDecision(False, f"writes go to the scan's report directory, not {raw}")
+
+    def hook(self):
+        """A PreToolUse hook that decides every call: the scan's subagents and workflow
+        make calls no permission rule can anticipate, and nobody is there to ask."""
+
+        async def pre_tool_use(input_data: dict[str, Any], tool_use_id: str | None, context: Any):
+            decision = self.check(input_data.get("tool_name", ""), input_data.get("tool_input", {}))
+            return {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "allow" if decision.allowed else "deny",
+                    "permissionDecisionReason": f"secubot gate: {decision.reason or 'allowed'}",
+                }
+            }
+
+        return pre_tool_use
+
+
 def _summarise(tool: str, ti: dict[str, Any]) -> str:
     if tool == "Bash":
         return str(ti.get("command", ""))[:300]
-    for key in ("file_path", "path", "pattern"):
+    for key in ("file_path", "path", "pattern", "subagent_type", "name", "skill"):
         if key in ti:
             return str(ti[key])[:300]
     return ""

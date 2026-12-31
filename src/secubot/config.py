@@ -6,6 +6,7 @@ import configparser
 import datetime as dt
 import json
 import os
+import re
 import tomllib
 from pathlib import Path
 from typing import Literal
@@ -18,6 +19,7 @@ from secubot.models import Kind, Severity
 
 DEFAULT_CONFIG_PATH = ".secfix.yml"
 DEFAULT_MODEL = "claude-opus-5-5"
+SCOPE_DIR = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]*")
 
 # Paths the agent may never modify and the publish job refuses in a patch, whatever the
 # repository configuration says. These either execute in CI, configure the agent, or
@@ -109,6 +111,32 @@ class TrivyImageConfig(_Strict):
     Dockerfile's last stage. Unset builds the last stage. Fix checks rebuild the same stage."""
 
 
+class ClaudeSecurityConfig(_Strict):
+    """The Claude Security plugin's codebase scan: costly, so it runs every few days and its
+    result is reused by the runs in between."""
+
+    enabled: bool = False
+    every_days: int = Field(default=7, ge=1, le=90)
+    effort: Literal["low", "medium", "high"] = "medium"
+    scope: list[str] = Field(default_factory=list)
+    """Directories to scan, repository-relative. Empty scans the whole repository."""
+    model: str = DEFAULT_MODEL
+    budget_usd: float = Field(default=50.0, gt=0, le=1000)
+    timeout_minutes: int = Field(default=180, ge=10, le=330)
+
+    @field_validator("scope")
+    @classmethod
+    def _plain_directories(cls, value: list[str]) -> list[str]:
+        # The scope goes into the agent's prompt, so only plain relative paths.
+        cleaned = []
+        for entry in value:
+            path = entry.strip().strip("/")
+            if not SCOPE_DIR.fullmatch(path) or ".." in path.split("/"):
+                raise ValueError(f"scope: {entry!r} is not a relative directory")
+            cleaned.append(path)
+        return cleaned
+
+
 class Scanners(_Strict):
     trivy: bool = True
     trivy_image: TrivyImageConfig = Field(default_factory=TrivyImageConfig)
@@ -117,6 +145,7 @@ class Scanners(_Strict):
     bandit: bool = True
     pip_audit: bool = True
     semgrep: SemgrepConfig = Field(default_factory=SemgrepConfig)
+    claude_security: ClaudeSecurityConfig = Field(default_factory=ClaudeSecurityConfig)
 
 
 class Policy(_Strict):

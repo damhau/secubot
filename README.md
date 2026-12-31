@@ -9,6 +9,7 @@ human. It never merges anything.
 flowchart LR
   subgraph scan["1 · scan (read-only)"]
     T[trivy fs / image] & G[govulncheck · gosec] & P[bandit · pip-audit] & S[semgrep]
+    C[Claude Security<br/>opt-in, every N days]
   end
   scan -->|SARIF| CS[(Code Scanning)]
   scan -->|SARIF| N["2 · normalise + dedup<br/>fingerprint · cluster · state · top N"]
@@ -24,6 +25,7 @@ flowchart LR
 
 | Stage | What runs | Tokens it holds |
 |---|---|---|
+| **claude-security** (opt-in) | The [Claude Security](docs/architecture.md#claude-security) plugin reviews the code with Claude every `every_days` days. The runs in between reuse its SARIF, which joins the scanners' | Anthropic key, `contents: read`, `actions: read` |
 | **scan** | Pinned scanners → SARIF → Code Scanning; plain-code normaliser fingerprints, merges and dedups findings, drops what is suppressed or already in flight (`secfix/<id>` branch, PR, issue), keeps the top N | `GITHUB_TOKEN` read + `security-events: write` |
 | **triage** | Claude Code, read-only tools (Read/Grep/Glob), two independent sessions: an analysis, then an adversarial review that tries to refute it. Code decides the outcome | Anthropic key, `contents: read` |
 | **fix** | One job per cluster. Claude Code with Edit and an exact allowlist of Bash commands (build, test, rescan). secubot then re-runs build/test/rescan, validates the diff and retries with feedback (default max 3 attempts) | Anthropic key, `contents: read` |

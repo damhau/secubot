@@ -90,6 +90,23 @@ Scanner upgrades change results. New rules produce new clusters, and a changed m
 doesn't change the fingerprint, which uses the CWE/CVE, path and line content. Ship them
 as a minor release.
 
+### Claude Security plugin
+
+The plugin is pinned in `.github/workflows/secfix.yml`, in the "Fetch the claude-security
+plugin" step of the `claude-security` job. To upgrade it:
+
+1. Find the commit of `anthropics/claude-plugins-official` that releases the new version:
+   ```bash
+   gh api "repos/anthropics/claude-plugins-official/commits?path=plugins/claude-security&per_page=5" \
+     --jq '.[] | "\(.sha) \(.commit.message | split("\n")[0])"'
+   ```
+2. Review the changes to `plugins/claude-security` between the pinned commit and that one.
+   Look for new tools in the skill's `allowed-tools`, the agents' `tools:` lines and the
+   hooks, because the gate (`ScanGate`) denies what it doesn't know.
+3. Set the step's `ref:` to the new commit and its name to the new version.
+4. Run a scan on a test repository with `every_days: 1` and check the job log for
+   `gate denied` lines.
+
 ## Cost
 
 Each agent session has a hard budget (`models.*_budget_usd`), and the number of sessions
@@ -107,6 +124,13 @@ nothing new costs only runner minutes. The actual cost is recorded:
 - in every PR/issue footer: triage + fix cost of that cluster, and the number of denied
   tool calls
 - in `run-report.json` (`cost_usd`, per cluster) and in the fleet dashboard
+
+A Claude Security scan costs far more than a run. Its cost depends on the size of the
+repository and on `effort`: `low` reads the repository once, `medium` and `high` read each
+component several times and run a three-voter panel on every candidate finding. Each scan
+is capped by `claude_security.budget_usd` (default $50) and `timeout_minutes`, and runs
+once per `every_days`. The job summary shows each scan's cost. To size it, start with
+`effort: low` or a `scope`.
 
 Ways to cut cost:
 
@@ -149,6 +173,9 @@ Ways to cut cost:
 | Nothing is ever selected | The run summary's *Not handled this run* table groups the skipped findings by reason (over the cap, in flight, cooldown, suppressed, dependency policy, CI config, severity) with examples. Every cluster's individual reason is in `selection.json` in the scan artifact |
 | The summary lists many GitHub Actions findings | They are report-only, because secubot never edits workflows. Set `paths.ignore_protected: true` to drop them from secubot's report (Code Scanning keeps them), or fix them by pinning actions to a SHA |
 | A scanner shows `failed` | The run continues without it. The detail is in the summary and the fleet dashboard. Pass `--strict` to `secubot scan` locally to fail fast |
+| `claude-security: failed: no report: …` | The scan ended without a report. The job log has the plugin's last message and the gate's denied calls. "The scan pipeline is unavailable" means the Claude Code version that `claude-agent-sdk` bundles has no Workflow tool: upgrade the SDK |
+| `claude-security: failed: … error_max_budget_usd` / `timed out` | Raise `claude_security.budget_usd` or `timeout_minutes`, or lower `effort` or narrow `scope`. The next attempt waits `every_days` |
+| `claude-security: failed: no Claude Security result` | No result yet, or the `claude-security` job failed before it saved one. Auto-close is held until a scan succeeds |
 
 ## Running locally
 

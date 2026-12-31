@@ -38,6 +38,9 @@ LEVEL_SEVERITY = {
     "none": Severity.INFO,
 }
 SEVERITY_WORDS = {"CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"}
+CLAUDE_SECURITY = "claude-security"
+# Where the Claude Security plugin keeps each finding's record in a SARIF result.
+CLAUDE_SECURITY_BAG = "claudeSecurityPlugin"
 
 
 def _text(obj: Any) -> str:
@@ -203,6 +206,11 @@ def _rule_cwes(rule: dict[str, Any]) -> list[str]:
     return cwes
 
 
+def _plugin_record(rprops: dict[str, Any]) -> dict[str, Any]:
+    record = rprops.get(CLAUDE_SECURITY_BAG)
+    return record if isinstance(record, dict) else {}
+
+
 def _security_severity(rule: dict[str, Any], result: dict[str, Any]) -> Severity | None:
     for props in (result.get("properties") or {}, rule.get("properties") or {}):
         raw = props.get("security-severity")
@@ -266,6 +274,8 @@ def _classify(tool: str, rule: dict[str, Any], tags: list[str]) -> Kind:
             return Kind.SECRET
         if rule_id.startswith(("dockerfile.", "terraform.", "yaml.kubernetes", "yaml.docker")):
             return Kind.IAC
+    if tool == CLAUDE_SECURITY and rule_id == "CWE-798":
+        return Kind.SECRET
     if tool == "gosec" and rule_id == "G101":
         return Kind.SECRET
     if tool == "bandit" and rule_id in {"B105", "B106", "B107"}:
@@ -418,6 +428,10 @@ def _parse_result(
         elif module and "." not in module.split("/")[0]:
             module = "stdlib"
         package = module
+    elif tool == CLAUDE_SECURITY:
+        severity = Severity.parse(str(_plugin_record(rprops).get("severity") or "") or None) or (
+            severity
+        )
     elif tool == "pip-audit":
         package = rprops.get("package")
         installed = rprops.get("installed_version")
@@ -433,6 +447,9 @@ def _parse_result(
         # Their rule descriptions are ids ("Semgrep Finding: ...", "blacklist"); the message
         # is the human-readable part.
         title = re.split(r"(?<=[.!?])\s", first_line, maxsplit=1)[0]
+    elif tool == CLAUDE_SECURITY and _plugin_record(rprops).get("title"):
+        # Its rules are CWE categories; each finding carries its own title.
+        title = str(_plugin_record(rprops)["title"])
     else:
         title = _text(rule.get("shortDescription")) or str(rule.get("name") or "") or first_line
     title = re.sub(r"\s+", " ", title).strip()[:200] or rule_id

@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Claude Security Plugin for Claude Code",
+          "organization": "Anthropic",
+          "version": "0.12.0",
+          "rules": [
+            {
+              "id": "CWE-502",
+              "name": "DeserializationOfUntrustedData",
+              "shortDescription": {"text": "Deserialization of Untrusted Data"},
+              "fullDescription": {"text": "Deserialization of Untrusted Data (CWE-502): findings whose CWE is this entry."},
+              "help": {"text": "Each alert's message names the finding's own CWE."},
+              "properties": {"tags": ["security", "external/cwe/cwe-502"]}
+            },
+            {
+              "id": "CWE-798",
+              "name": "UseOfHardCodedCredentials",
+              "shortDescription": {"text": "Use of Hard-coded Credentials"},
+              "properties": {"tags": ["security", "external/cwe/cwe-798"]}
+            }
+          ]
+        }
+      },
+      "automationDetails": {
+        "id": "claude-security-plugin/scan/8d6f3d8e-1111-4c4c-9a9a-0123456789ab",
+        "guid": "8d6f3d8e-1111-4c4c-9a9a-0123456789ab"
+      },
+      "invocations": [{"executionSuccessful": true}],
+      "originalUriBaseIds": {"SRCROOT": {"description": {"text": "The top level of the scanned repository."}}},
+      "results": [
+        {
+          "ruleId": "CWE-502",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {"text": "restore() unpickles caller-supplied bytes.\n\nAny caller that passes attacker-controlled bytes gets code execution.\n\nImpact: remote code execution.\n\nRecommendation: use json.\n\nCWE-502. Severity CRITICAL, confidence HIGH."},
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {"uri": "pyapp/app.py", "uriBaseId": "SRCROOT"},
+                "region": {"startLine": 17, "snippet": {"text": "    return pickle.loads(blob)"}}
+              },
+              "logicalLocations": [{"name": "restore", "fullyQualifiedName": "restore"}]
+            }
+          ],
+          "properties": {
+            "claudeSecurityPlugin": {
+              "title": "restore() unpickles caller-supplied bytes",
+              "severity": "CRITICAL",
+              "confidence": "HIGH",
+              "cwe_id": "CWE-502",
+              "other_cwe_ids": [],
+              "file": "pyapp/app.py",
+              "line": 17,
+              "claudeSecurityPluginFindingId": "1:abc"
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-798",
+          "ruleIndex": 1,
+          "level": "error",
+          "message": {"text": "A database password is committed.\n\nThe source line is not quoted because it holds the credential.\n\nCWE-798. Severity HIGH, confidence HIGH."},
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {"uri": "pyapp/app.py", "uriBaseId": "SRCROOT"},
+                "region": {"startLine": 1}
+              }
+            }
+          ],
+          "properties": {
+            "claudeSecurityPlugin": {
+              "title": "A database password is committed",
+              "severity": "HIGH",
+              "confidence": "HIGH",
+              "cwe_id": "CWE-798",
+              "other_cwe_ids": [],
+              "file": "pyapp/app.py",
+              "line": 1,
+              "claudeSecurityPluginFindingId": "1:def"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

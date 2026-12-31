@@ -176,10 +176,17 @@ def verification_section(r: FixResult) -> str:
     for s in final.steps:
         mark = "pass" if s.ok else f"FAIL (exit {s.exit_code})"
         out.append(f"| {s.name} | {code(s.command)} | {mark} | {s.duration_s:.0f}s |")
-    if not {"build", "test"} & {s.name for s in final.steps}:
+    names = {s.name for s in final.steps}
+    if not {"build", "test"} & names:
         out.append(
             "\n**No build or test command is configured** (`commands.build` / `commands.test` "
             "in `.secfix.yml`): this change was verified by the re-scan only."
+        )
+    elif "rescan" not in names and final.ok:
+        out.append(
+            "\n**Not re-scanned:** Claude Security reported this finding, and no scanner in the "
+            "pipeline can re-check it. The build and tests pass; check that the change "
+            "addresses the finding."
         )
     for p in final.problems:
         out.append(f"\n- {inline(p, 300)}")

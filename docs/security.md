@@ -81,6 +81,28 @@ rights.
 | `max_turns`, `max_budget_usd`, job `timeout-minutes` | bound cost and runtime per session |
 | Telemetry, error reporting, auto-update off | no traffic besides the API |
 
+### The Claude Security scan
+
+The opt-in `claude-security` job runs the Claude Security plugin
+([architecture](architecture.md#claude-security)). The plugin needs subagents, its own
+workflow, its skills, files in the plugin directory and a shell, so this session can't use
+the triage and fix profile (`--restricted`, Read/Grep/Glob, no subagents). It has its own
+controls:
+
+| Control | Effect |
+|---|---|
+| Own job: `contents: read`, `actions: read` | no write token. The API key is only in the scan step's environment, and the checkouts don't persist credentials |
+| Pinned plugin | a reviewed commit of `anthropics/claude-plugins-official`, sparse checkout of `plugins/claude-security`. Its version goes into `meta.json` |
+| `setting_sources=[]`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, no MCP servers | as for triage and fix: the repository can't configure the session. The plugin is the only one loaded |
+| `disallowed_tools` | WebFetch, WebSearch, AskUserQuestion, NotebookEdit, SlashCommand |
+| Sandboxed Bash | `allowUnsandboxedCommands: false`, no network domains, writes confined to the checkout, and the env scrub, so commands don't inherit the API key |
+| PreToolUse **gate** (`ScanGate` in `gate.py`) | decides every call, the plugin's workflow agents' included. Reads: the checkout outside `.git/`, the plugin, Claude Code's temporary directory. Writes: only inside `CLAUDE-SECURITY-<timestamp>/`. Only the plugin's `claude-security:scan` workflow, its subagents and its skills; any other tool is denied. Denied calls are printed in the job log |
+| `max_budget_usd`, `timeout_minutes`, job `timeout-minutes` | bound one scan. A failed scan waits `every_days` before the next attempt |
+| Result checks | the previous result is taken only from this caller workflow, on this branch, in this repository. Only `meta.json`, the SARIF and the report are extracted from it. A report that contains the API key is discarded |
+
+The findings are data. Triage re-checks each one in its own hardened session before
+anything is fixed.
+
 ### Prompt-injection handling
 
 - **Data and instructions are separated.** The system prompt (`prompts/system.md`) states
@@ -188,8 +210,24 @@ rolling out to sensitive repositories.
 7. **Cost amplification.** Someone who can merge code can trigger the maximum spend per
    run, but not more: `max_triage × 2 × triage_budget_usd + max_prs × fix_budget_usd`
    (defaults: 5 × 2 × $3 + 3 × $10 = $60). Lower the budgets for low-value repositories.
+   With Claude Security, add `claude_security.budget_usd` (default $50) once per
+   `every_days`. Changing its `effort` or `scope` in `.secfix.yml` starts a scan on the
+   next run.
 8. **Scanner coverage is the ceiling.** secubot only works on what the scanners report.
-   Triage can dismiss a finding but never discovers new ones.
+   Triage can dismiss a finding but never discovers new ones. Claude Security is the
+   exception: it reviews the code itself, and it is off by default.
+9. **The Claude Security session has a shell.** Its researchers search with Bash, so
+   prompt injection in the scanned code could steer the commands it runs. They run in
+   bubblewrap without network and with a scrubbed environment, behind the job's egress
+   allowlist and a read-only token. The `/proc/<pid>/environ` question from risk 2
+   applies here too. The plugin's own hooks run outside the sandbox; they come from the
+   pinned commit.
+10. **The plugin's workflow agents and the budget.** `max_budget_usd` bounds the session.
+    Whether it also counts the agents that the plugin's workflow starts **has not been
+    verified**. The step timeout is the hard limit, so also keep a spend limit on the
+    Anthropic workspace.
+11. **Claude Security scans are not deterministic.** A later scan can miss a finding that
+    an earlier one reported. Auto-close then closes its issue or PR as no longer reported.
 
 ## Reporting
 

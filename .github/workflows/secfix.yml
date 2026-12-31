@@ -4,6 +4,7 @@
 # Everything runs in the target repository with its own GITHUB_TOKEN. Jobs are split so
 # that no job holding a write token ever runs the agent or repository code:
 #
+#   claude-security  contents:read, actions:read  Claude Security plugin scan (opt-in)
 #   scan     contents:read, security-events:write   scanners only, no model
 #   triage   contents:read                          Claude, read-only tools, no shell
 #   fix      contents:read                          Claude + build/test, emits a patch file
@@ -75,7 +76,93 @@ on:
 permissions: {}
 
 jobs:
+  # Off unless `.secfix.yml` enables `scanners.claude_security`. A scan is costly, so it runs
+  # every `every_days` days; the runs in between reuse its result, which travels from run to
+  # run as an artifact of the caller workflow.
+  claude-security:
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 350
+    # The scan job runs either way and records a failure as a failed scanner.
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read # find and download the last result
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: ${{ inputs.egress-policy }}
+          allowed-endpoints: >
+            api.anthropic.com:443
+            github.com:443 api.github.com:443 codeload.github.com:443
+            objects.githubusercontent.com:443 release-assets.githubusercontent.com:443
+            *.actions.githubusercontent.com:443 *.blob.core.windows.net:443
+            pypi.org:443 files.pythonhosted.org:443 releases.astral.sh:443
+            azure.archive.ubuntu.com:80 archive.ubuntu.com:80 security.ubuntu.com:80
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: target
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.secubot-repository }}
+          ref: ${{ inputs.secubot-ref }}
+          token: ${{ secrets.SECUBOT_READ_TOKEN || github.token }}
+          path: secubot
+          persist-credentials: false
+      - uses: ./secubot/.github/actions/setup-secubot
+
+      - id: plan
+        name: Fetch the last result, decide whether a scan is due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ inputs.config-path }}
+          INSTANCE: ${{ inputs.instance }}
+        run: |
+          secubot claude-security-plan --repo target --config "$CONFIG" --dir claude-security \
+            --instance "$INSTANCE" --github-output
+
+      - name: Prepare the agent sandbox
+        if: steps.plan.outputs.mode == 'scan'
+        uses: ./secubot/.github/actions/setup-secubot
+        with:
+          agent: "true"
+      # Pinned to a reviewed commit of the plugin; bump the SHA and the version together.
+      - name: Fetch the claude-security plugin (0.12.0)
+        if: steps.plan.outputs.mode == 'scan'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anthropics/claude-plugins-official
+          ref: ca08d5e47d6402db586d37780c559a0c4c7ded9a
+          path: claude-plugins
+          sparse-checkout: plugins/claude-security
+          persist-credentials: false
+
+      - name: Scan with Claude Security
+        if: steps.plan.outputs.mode == 'scan'
+        # A failure is recorded in the result, which keeps the previous scan's findings.
+        continue-on-error: true
+        timeout-minutes: ${{ fromJSON(steps.plan.outputs.timeout_minutes || '190') }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CONFIG: ${{ inputs.config-path }}
+        run: |
+          secubot claude-security-scan --repo target --config "$CONFIG" --dir claude-security \
+            --plugin-dir claude-plugins/plugins/claude-security
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && hashFiles('claude-security/meta.json') != ''
+        with:
+          name: secubot${{ inputs.instance }}-claude-security
+          path: claude-security/
+          # Each run uploads it again, so this only matters when runs stop for a while.
+          retention-days: 90
+
   scan:
+    needs: claude-security
+    if: ${{ !cancelled() }}
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 60
     permissions:
@@ -180,6 +267,19 @@ jobs:
           GOTOOLCHAIN: local
         run: secubot scan --repo target --config "$CONFIG" --out scan/sarif
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: contains(fromJSON('["scan", "reuse"]'), needs.claude-security.outputs.mode)
+        continue-on-error: true
+        with:
+          name: secubot${{ inputs.instance }}-claude-security
+          path: claude-security
+      - name: Add the Claude Security result
+        env:
+          CONFIG: ${{ inputs.config-path }}
+        run: |
+          secubot claude-security-collect --repo target --config "$CONFIG" \
+            --dir claude-security --sarif-dir scan/sarif
+
       - name: Normalise and deduplicate
         env:
           CONFIG: ${{ inputs.config-path }}
@@ -253,6 +353,15 @@ jobs:
         with:
           sarif_file: scan/sarif/semgrep.sarif
           category: secubot/semgrep
+          checkout_path: ${{ github.workspace }}/target
+
+      - name: Upload SARIF (claude-security)
+        if: inputs.code-scanning && hashFiles('scan/sarif/claude-security.sarif') != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          sarif_file: scan/sarif/claude-security.sarif
+          category: secubot/claude-security
           checkout_path: ${{ github.workspace }}/target
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -29,6 +29,7 @@ sequenceDiagram
 
 | Job | Permissions | Runs model | Runs repo code | Artifacts out |
 |---|---|---|---|---|
+| `claude-security` | `contents: read`, `actions: read` | yes, when a scan is due | no: the plugin reads it, with sandboxed Bash | `secubot-claude-security` |
 | `scan` | `contents: read`, `security-events: write`, `actions: read`, `pull-requests: read`, `issues: read` | no | scanners only (parse, no build); `trivy-image` builds the Dockerfile | `secubot-sarif`, `secubot-scan` |
 | `triage` | `contents: read` | yes, read-only tools | no | `secubot-triage` |
 | `fix` (matrix) | `contents: read` | yes, Edit + allowlisted Bash | yes: setup/build/test, scrubbed env | `secubot-fix-<id>` |
@@ -50,12 +51,64 @@ With the monorepo `instance` input, artifact names become `secubot<instance>-…
 | bandit | Python project found | |
 | pip-audit | Python project found | via `uv export` from `uv.lock` or from `requirements*.txt`. Fully pinned files are audited with `--no-deps --disable-pip`, so no package build scripts run. JSON is converted to SARIF (`secubot pip-audit-sarif`) |
 | semgrep | always | `--metrics=off`, `scanners.semgrep.configs` (default `p/default`) |
+| claude-security | `scanners.claude_security.enabled` | the Claude Security plugin, in the `claude-security` job before this one. See [Claude Security](#claude-security) |
 
 The binaries are pinned in `scanners/versions.env`. Trivy is checked against a sha256, and
 the Python tools are installed into separate venvs from hash-locked requirement files. A
 scanner that fails does not fail the run: its status is recorded and shown in the job
 summary and the fleet dashboard. Each SARIF file is uploaded to Code Scanning as-is, under
 the category `secubot/<tool>`.
+
+### Claude Security
+
+The `claude-security` job runs the "scan codebase" job of the
+[Claude Security](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-security)
+Claude Code plugin. Unlike the other scanners it reads the code like a reviewer: an
+inventory, a threat model, researchers per component, and a three-voter panel that must
+confirm each finding. It can find what no rule describes, such as a missing authorization
+check. The plugin is pinned to a commit of `anthropics/claude-plugins-official`.
+
+A scan costs far more than a run of the other scanners, so it runs every
+`scanners.claude_security.every_days` days:
+
+1. `secubot claude-security-plan` finds the newest `secubot<instance>-claude-security`
+   artifact. It only trusts one that the same caller workflow uploaded on the same branch
+   of the same repository, so an artifact from a fork's pull request is ignored.
+2. The run scans when there is no result yet, when `effort` or `scope` changed, or when
+   the last attempt is `every_days` calendar days old. Otherwise it reuses the last result.
+3. `secubot claude-security-scan` runs the plugin in a Claude Code session (see
+   [security](security.md#the-claude-security-scan)) and keeps its
+   `CLAUDE-SECURITY-RESULTS.sarif` and `.md`, plus `meta.json`: when the result was
+   scanned, at which commit, its verification status, its cost.
+4. The job uploads the result as this run's artifact, whether it scanned or reused it, so
+   dry runs count too.
+
+A failed attempt keeps the previous result and still counts as an attempt, so the next one
+waits `every_days` instead of spending the budget again the next day. The job never fails
+the run.
+
+The scan job's `secubot claude-security-collect` step copies the SARIF into
+`scan/sarif/`, so it goes through normalise, select, triage and fix like any scanner's
+output. It also records the status: `failed` on a run whose attempt failed, or when there
+is no result at all, so auto-close leaves the issues and PRs of earlier Claude Security
+findings alone. The SARIF goes to Code Scanning as `secubot/claude-security`. The plugin
+names each scan's run with its own category, which secubot removes, so that an alert
+closes when a later scan stops reporting it.
+
+The parser keeps the plugin's severity (`CRITICAL` included) and each finding's own title,
+and treats hard-coded credentials (CWE-798) as secrets.
+
+Things that differ from the other scanners:
+
+- A reused result describes an older commit. Collect drops each finding whose file is
+  gone or whose quoted code no longer appears in it, so a merged fix takes the finding
+  out of the report the next day. A finding whose code didn't change stays until the next
+  scan.
+- No scanner in the pipeline can re-check a Claude Security finding, so a fix is verified
+  by the build and tests only, and the PR says so. Without `commands.build` or
+  `commands.test`, the fix becomes an issue.
+- Scans are not deterministic. A later scan can miss a finding that an earlier one
+  reported, and auto-close then closes its issue or PR as no longer reported.
 
 ## 2. Normalise and dedup
 
