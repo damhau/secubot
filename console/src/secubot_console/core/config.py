@@ -27,6 +27,15 @@ class Settings(BaseSettings):
     ENTRA_CLIENT_ID: UUID | None = None
     ENTRA_CLIENT_SECRET: SecretStr | None = None
 
+    # Installed on every connected repository.
+    GITHUB_APP_ID: str = ""
+    GITHUB_APP_PRIVATE_KEY: SecretStr | None = None
+    GITHUB_OWNERS: list[str] = []
+    # Installed on the runner repository only, to start scans there.
+    RUNNER_APP_ID: str = ""
+    RUNNER_APP_PRIVATE_KEY: SecretStr | None = None
+    RUNNER_REPOSITORY: str = ""
+
     @model_validator(mode="after")
     def _safe_in_production(self) -> Self:
         if self.ENV != "prod":

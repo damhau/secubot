@@ -5,19 +5,32 @@ import httpx
 import psycopg
 import pytest
 from alembic import command
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from starlette.responses import Response
 
+from fake_github import FakeGitHub
 from postgres import postgres
 from secubot_console.cli import alembic_config
 from secubot_console.core.config import Settings
 from secubot_console.core.db import Sessions
 from secubot_console.core.security import CSRF_HEADER, Auth, User
+from secubot_console.github.client import GitHubAccess
 from secubot_console.main import create_app
 from secubot_console.models import Base
 
 TENANT = "11111111-1111-1111-1111-111111111111"
 CLIENT = "22222222-2222-2222-2222-222222222222"
+APP_KEY = (
+    rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    .private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    .decode()
+)
 
 
 @pytest.fixture(scope="session")
@@ -41,12 +54,28 @@ def settings(database_url: str, tmp_path: Path) -> Settings:
         ENTRA_TENANT_ID=TENANT,
         ENTRA_CLIENT_ID=CLIENT,
         ENTRA_CLIENT_SECRET="not-a-secret",
+        GITHUB_APP_ID="1",
+        GITHUB_APP_PRIVATE_KEY=APP_KEY,
+        GITHUB_OWNERS=["Octo"],
+        RUNNER_APP_ID="2",
+        RUNNER_APP_PRIVATE_KEY=APP_KEY,
+        RUNNER_REPOSITORY="octo/runner",
     )
 
 
 @pytest.fixture
-async def app(settings: Settings) -> AsyncIterator[FastAPI]:
-    app = create_app(settings)
+def fake_github() -> FakeGitHub:
+    return FakeGitHub()
+
+
+@pytest.fixture
+def github_access(settings: Settings, fake_github: FakeGitHub) -> GitHubAccess:
+    return GitHubAccess(settings, fake_github)
+
+
+@pytest.fixture
+async def app(settings: Settings, github_access: GitHubAccess) -> AsyncIterator[FastAPI]:
+    app = create_app(settings, github_access)
     async with app.router.lifespan_context(app):
         yield app
 

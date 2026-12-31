@@ -16,6 +16,7 @@ from secubot_console.core.db import create_engine, create_sessions
 from secubot_console.core.exceptions import NotFoundError, register_exception_handlers
 from secubot_console.core.logging import RequestLoggingMiddleware, configure_logging
 from secubot_console.core.security import Auth, SecurityMiddleware
+from secubot_console.github.client import GitHubAccess
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ def _mount_frontend(app: FastAPI, settings: Settings) -> None:
         return FileResponse(index, headers={"cache-control": "no-cache"})
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, github: GitHubAccess | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.LOG_LEVEL, settings.ENV)
     engine = create_engine(settings.database_url)
@@ -69,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessions = create_sessions(engine)
     app.state.auth = auth
     app.state.entra = Entra(settings)
+    app.state.github = github or GitHubAccess(settings)
     register_exception_handlers(app)
     app.add_middleware(SecurityMiddleware, auth=auth)
     app.add_middleware(RequestLoggingMiddleware)
