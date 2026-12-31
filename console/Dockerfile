@@ -6,7 +6,7 @@ RUN npm ci --ignore-scripts
 COPY console/frontend ./
 RUN npm run build
 
-FROM ghcr.io/astral-sh/uv:0.12.2 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 FROM python:3.13-slim AS backend
 COPY --from=uv /uv /usr/local/bin/uv
