@@ -129,7 +129,10 @@ A Claude Security scan costs far more than a run. Its cost depends on the size o
 repository and on `effort`: `low` reads the repository once, `medium` and `high` read each
 component several times and run a three-voter panel on every candidate finding. Each scan
 is capped by `claude_security.budget_usd` (default $50) and `timeout_minutes`, and runs
-once per `every_days`. The job summary shows each scan's cost. To size it, start with
+once per `every_days`. The job summary shows each scan's cost. It counts in the run's
+`cost_usd`, so also in the console's costs and monthly limits; a scan that times out counts
+with its whole budget, because its real cost is unknown. A limit only stops the next run
+from starting: a run already going can pass it. To size it, start with
 `effort: low` or a `scope`.
 
 Ways to cut cost:

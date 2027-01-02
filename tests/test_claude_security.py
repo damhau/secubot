@@ -260,6 +260,7 @@ def test_timeout_is_a_failed_attempt(project, tmp_path):
         ON, project, _plugin(tmp_path), tmp_path / "cs", run_id="1", now=NOW, session=hangs
     )
     assert meta.status == "failed" and "timed out after 180 minutes" in meta.error
+    assert meta.cost_usd == ON.budget_usd
     assert meta.spent
 
 
@@ -320,6 +321,16 @@ def test_collect(project, tmp_path):
     cs.write_meta(directory, _meta(0, status="failed", error="timed out", run_id="9"))
     assert collect() == "failed: timed out"
     assert collect(run_id="10") == "ok"
+
+
+def test_collect_records_the_cost_only_in_the_run_that_scanned(project, tmp_path):
+    directory, sarif_dir = tmp_path / "cs", tmp_path / "sarif"
+    sarif_dir.mkdir()
+    cs.write_meta(directory, _meta(0, status="failed", run_id="9", cost_usd=48.32))
+    cs.collect(ON, project, directory, sarif_dir, "10")
+    assert not (sarif_dir / "cost.json").exists()
+    cs.collect(ON, project, directory, sarif_dir, "9")
+    assert json.loads((sarif_dir / "cost.json").read_text()) == {"claude-security": 48.32}
 
 
 def test_collect_drops_findings_whose_code_changed(project, tmp_path):
@@ -394,6 +405,9 @@ def _gate(tmp_path: Path) -> ScanGate:
         ("Skill", {"skill": "claude-security:claude-security"}, True),
         ("Skill", {"skill": "other:skill"}, False),
         ("TaskOutput", {"task_id": "1"}, True),
+        # How the workflow's agents return their results: denied, each one runs again.
+        ("StructuredOutput", {"findings": []}, True),
+        ("ToolSearch", {"query": "select:TaskStop"}, True),
         ("AskUserQuestion", {}, False),
         ("WebFetch", {"url": "https://example.com"}, False),
     ],

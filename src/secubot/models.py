@@ -189,6 +189,8 @@ class ScanReport(BaseModel):
     findings: list[Finding]
     clusters: list[Cluster]
     tool_status: dict[str, str] = Field(default_factory=dict)
+    tool_cost_usd: dict[str, float] = Field(default_factory=dict)
+    """What the scanners that run Claude cost in this run."""
     base_sha: str = ""
     """Commit that was scanned; fixes are applied on top of it."""
 

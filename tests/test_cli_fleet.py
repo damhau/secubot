@@ -125,6 +125,21 @@ def _scan(project, tmp_path, monkeypatch):
     return scan, selected
 
 
+def test_the_cost_of_a_scanner_counts_in_the_run(project, tmp_path, monkeypatch, capsys):
+    sarif = tmp_path / "scan" / "sarif"
+    sarif.mkdir(parents=True)
+    (sarif / "cost.json").write_text(json.dumps({"claude-security": 48.32}))
+    scan, _ = _scan(project, tmp_path, monkeypatch)
+    summary, out = tmp_path / "summary.md", tmp_path / "run-report.json"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    empty = str(tmp_path / "none")
+    args = ["--triage-dir", empty, "--fix-dir", empty, "--publish-dir", empty]
+    assert main(["summary", "--scan-dir", str(scan), *args, "--out", str(out)]) == 0
+    report = json.loads(out.read_text())
+    assert report["cost_usd"] == 48.32 and report["tool_cost_usd"] == {"claude-security": 48.32}
+    assert "cost $48.32" in summary.read_text()
+
+
 @pytest.mark.parametrize(
     ("good", "expected"),
     [(0, 1), (1, 0)],

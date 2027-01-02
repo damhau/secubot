@@ -186,6 +186,9 @@ class Gate:
 
 # The background-task tools the plugin's scan uses to wait for its workflow.
 TASK_TOOLS = {"TaskOutput", "TaskStop", "TaskList", "TaskGet", "TaskCreate", "TaskUpdate"}
+# Claude Code can defer tools such as TaskStop until their schema is looked up; calling one
+# still goes through the gate.
+LOOKUP_TOOLS = {"ToolSearch"}
 PLUGIN = "claude-security"
 PLUGIN_ORCHESTRATOR = f"{PLUGIN}:claude-security"
 PLUGIN_WORKFLOW = f"{PLUGIN}:scan"
@@ -251,7 +254,7 @@ class ScanGate:
             if not str(ti.get("skill", "")).startswith(f"{PLUGIN}:"):
                 return GateDecision(False, f"only the {PLUGIN} plugin's skills may run")
             return GateDecision(True)
-        if tool in TASK_TOOLS:
+        if tool in TASK_TOOLS | OUTPUT_TOOLS | LOOKUP_TOOLS:
             return GateDecision(True)
         return GateDecision(False, f"tool {tool} is not permitted")
 

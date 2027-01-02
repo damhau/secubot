@@ -35,6 +35,7 @@ from secubot.gate import PLUGIN_ORCHESTRATOR, REPORT_DIR, ScanGate
 TOOL = "claude-security"
 SARIF_NAME = f"{TOOL}.sarif"
 META_NAME = "meta.json"
+COST_NAME = "cost.json"
 REPORT_NAME = "CLAUDE-SECURITY-RESULTS.md"
 ARTIFACT_FILES = {SARIF_NAME, META_NAME, REPORT_NAME}
 MAX_ARTIFACT_BYTES = 50_000_000
@@ -404,7 +405,13 @@ def scan(
         )
         meta.spent = result.cost_usd > 0
     except TimeoutError:
-        result = TurnResult(is_error=True, error=f"timed out after {cfg.timeout_minutes} minutes")
+        # A session reports its cost only when it ends, so count the most it can have spent:
+        # too low would let the console's monthly limit be passed.
+        result = TurnResult(
+            is_error=True,
+            error=f"timed out after {cfg.timeout_minutes} minutes",
+            cost_usd=cfg.budget_usd,
+        )
     except Exception as exc:  # noqa: BLE001 - any failure is recorded as a failed attempt
         result = TurnResult(is_error=True, error=f"{type(exc).__name__}: {exc}"[:500])
     finally:
@@ -527,4 +534,6 @@ def collect(
     statuses = json.loads(status_file.read_text()) if status_file.is_file() else {}
     statuses[TOOL] = status
     status_file.write_text(json.dumps(statuses, indent=2), encoding="utf-8")
+    if meta is not None and meta.run_id == run_id and meta.cost_usd:
+        (sarif_dir / COST_NAME).write_text(json.dumps({TOOL: meta.cost_usd}), encoding="utf-8")
     return status

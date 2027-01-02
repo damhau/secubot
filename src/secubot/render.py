@@ -540,7 +540,11 @@ def summary_markdown(
         for k, n in counts.items()
         if n
     ]
-    cost = sum(t.cost_usd for t in triage.values()) + sum(f.cost_usd for f in fixes.values())
+    cost = (
+        sum(t.cost_usd for t in triage.values())
+        + sum(f.cost_usd for f in fixes.values())
+        + sum(report.tool_cost_usd.values())
+    )
     tail = [f"{len(triage)} triaged"] if triage else ["nothing new to triage"]
     if cost:
         tail.append(f"cost ${cost:.2f}")

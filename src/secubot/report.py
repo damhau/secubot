@@ -50,6 +50,7 @@ def fleet_entry(
         "base_sha": report.base_sha,
         "generated_at": dt.datetime.now(dt.UTC).isoformat(),
         "tool_status": report.tool_status,
+        "tool_cost_usd": report.tool_cost_usd,
         "totals": {
             "raw_results": report.raw_results,
             "findings": len(report.findings),
@@ -67,7 +68,10 @@ def fleet_entry(
             for cid, f in fixes.items()
         },
         "cost_usd": round(
-            sum(t.cost_usd for t in triage.values()) + sum(f.cost_usd for f in fixes.values()), 4
+            sum(t.cost_usd for t in triage.values())
+            + sum(f.cost_usd for f in fixes.values())
+            + sum(report.tool_cost_usd.values()),
+            4,
         ),
         "actions": actions,
     }

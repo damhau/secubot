@@ -185,6 +185,8 @@ def cmd_normalise(args) -> int:
     status = json.loads(status_file.read_text()) if status_file.is_file() else {}
     report = normalise(sorted(sarif_dir.glob("*.sarif")), _repo(args), cfg, status)
     report.base_sha = args.base_sha or ""
+    cost_file = sarif_dir / "cost.json"
+    report.tool_cost_usd = json.loads(cost_file.read_text()) if cost_file.is_file() else {}
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(report.model_dump_json(indent=2), encoding="utf-8")
     counts = severity_counts(report.clusters)
