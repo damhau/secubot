@@ -75,7 +75,7 @@ jobs:
       claude_security_minutes: ${{ steps.plan.outputs.timeout_minutes }}
       image: ${{ steps.detect.outputs.image }}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: ${{ inputs.egress-policy }}
           allowed-endpoints: >
@@ -172,7 +172,7 @@ jobs:
     continue-on-error: true
     permissions: {}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: ${{ inputs.egress-policy }}
           allowed-endpoints: >
@@ -242,7 +242,7 @@ jobs:
       node: ${{ steps.detect.outputs.node }}
       node_version_file: ${{ steps.detect.outputs.node_version_file }}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: ${{ inputs.egress-policy }}
           allowed-endpoints: >
@@ -357,7 +357,7 @@ jobs:
       has_fixes: ${{ steps.triage.outputs.has_fixes }}
       has_publish: ${{ steps.triage.outputs.has_publish }}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: ${{ inputs.egress-policy }}
           allowed-endpoints: >
@@ -417,7 +417,7 @@ jobs:
       matrix:
         cluster: ${{ fromJSON(needs.triage.outputs.fix_matrix) }}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: ${{ inputs.egress-policy }}
           allowed-endpoints: >
@@ -527,7 +527,7 @@ jobs:
     permissions:
       id-token: write # shows the console which run this is
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: ${{ inputs.egress-policy }}
           allowed-endpoints: >
@@ -630,7 +630,7 @@ jobs:
     timeout-minutes: 10
     permissions: {}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: ${{ inputs.egress-policy }}
           allowed-endpoints: >
